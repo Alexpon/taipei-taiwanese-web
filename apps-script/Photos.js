@@ -4,6 +4,8 @@ const SIZES = [['large', 1600], ['small', 760]];
 const DRIVE = 'https://www.googleapis.com/drive/v3/files/';
 
 const auth = () => ({ Authorization: `Bearer ${ScriptApp.getOAuthToken()}` });
+// 呼叫 Drive、Firebase 時指定用協會的 Google Cloud 專案，Apps Script 就不用另外改專案設定
+const apiAuth = () => ({ ...auth(), 'x-goog-user-project': PROJECT_ID });
 const hex = (bytes) => bytes.map((b) => (b & 255).toString(16).padStart(2, '0')).join('');
 const inBatches = (list, n, fn) => { for (let i = 0; i < list.length; i += n) fn(list.slice(i, i + n)); };
 
@@ -44,7 +46,7 @@ function writeLog(log) {
 function fetchPhotos(ids) {
   const got = { photos: {}, files: [], problems: {}, waiting: false };
   const want = [];
-  const infos = UrlFetchApp.fetchAll(ids.map((id) => ({ url: `${DRIVE}${id}?fields=mimeType,thumbnailLink,createdTime,trashed`, headers: auth(), muteHttpExceptions: true })));
+  const infos = UrlFetchApp.fetchAll(ids.map((id) => ({ url: `${DRIVE}${id}?fields=mimeType,thumbnailLink,createdTime,trashed`, headers: apiAuth(), muteHttpExceptions: true })));
   infos.forEach((r, i) => {
     const id = ids[i];
     if (r.getResponseCode() === 404) { got.problems[id] = '已經不在雲端硬碟'; return; }

@@ -37,13 +37,13 @@ node build-apps-script.js
 npx @google/clasp@3.4.1 push --user taigi
 ```
 
-`config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號" }`。
+`config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號", "projectId": "Google Cloud 專案 ID" }`；兩個一樣時可以不寫 `projectId`。
 
 ## 第一次安裝
 
 1. 用協會的 Google 帳號建立 Firebase 專案，開啟 Hosting，並啟用 Firebase Hosting API、Google Drive API。
 2. 把 `photo-pack/` 的照片上傳到雲端硬碟，資料夾名稱是「網站照片」。
-3. 建立綁定試算表的 Apps Script，專案設定裡改用這個 Firebase 專案，然後 `clasp push`。
+3. 建立綁定試算表的 Apps Script，然後 `clasp push`。
 4. 在編輯器執行 `setup`。
 5. 打開表單，手動加一題「活動照片」：檔案上傳、只收圖片、最多 10 個。Google 不讓程式加這種題目。
 6. 執行 `requestPublish`，先看預覽網址。

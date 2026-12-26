@@ -98,7 +98,7 @@ function buildFiles(site, photos, url) {
 }
 
 function hosting(method, path, body) {
-  const r = UrlFetchApp.fetch(HOSTING + path, { method, contentType: 'application/json', headers: auth(), payload: JSON.stringify(body || {}), muteHttpExceptions: true });
+  const r = UrlFetchApp.fetch(HOSTING + path, { method, contentType: 'application/json', headers: apiAuth(), payload: JSON.stringify(body || {}), muteHttpExceptions: true });
   if (r.getResponseCode() >= 300) {
     const err = new Error(`Firebase 沒有接受（${r.getResponseCode()}）：${r.getContentText().slice(0, 300)}`);
     err.code = r.getResponseCode();
@@ -135,7 +135,7 @@ function putFiles(version, files) {
   const bytes = Object.fromEntries(files.filter((f) => f.bytes).map((f) => [f.hash, f.bytes]));
   inBatches([...required].filter((h) => bytes[h]), 10, (part) => {
     UrlFetchApp.fetchAll(part.map((hash) => ({
-      url: `${UPLOAD}${version}/files/${hash}`, method: 'post', contentType: 'application/octet-stream', headers: auth(), payload: bytes[hash], muteHttpExceptions: true,
+      url: `${UPLOAD}${version}/files/${hash}`, method: 'post', contentType: 'application/octet-stream', headers: apiAuth(), payload: bytes[hash], muteHttpExceptions: true,
     }))).forEach((r) => {
       if (r.getResponseCode() !== 200) throw new Error(`上傳失敗（${r.getResponseCode()}）：${r.getContentText().slice(0, 200)}`);
     });

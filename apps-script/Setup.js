@@ -116,7 +116,7 @@ function setupForm(ss) {
   const old = ss.getFormUrl();
   if (old) return FormApp.openByUrl(old);
   const form = FormApp.create('台語協會活動投稿', true);
-  form.setDescription('把活動的照片和幾句話傳上來。幹部看過以後，就會放到協會網站。')
+  form.setTitle('台語協會活動投稿').setDescription('把活動的照片和幾句話傳上來。幹部看過以後，就會放到協會網站。')
     .setConfirmationMessage('收到了，多謝！幹部看過以後，就會放到網站上。')
     .setAllowResponseEdits(false);
   form.addMultipleChoiceItem().setTitle('這是什麼活動？').setChoiceValues(TYPES.map((t) => t.name)).setRequired(true);

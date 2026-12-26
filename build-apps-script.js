@@ -24,23 +24,23 @@ function makeSeed(content) {
 }
 
 // render.js 最後一行是給 Node 用的 module.exports，在 Apps Script 會自動略過
-function bundle(siteId, seed) {
+function bundle(siteId, seed, projectId = siteId) {
   const assets = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'assets')).map((f) => [`assets/${f}`, fs.readFileSync(path.join(__dirname, 'assets', f)).toString('base64')]));
   const out = { 'render.js': read('render.js') };
   for (const f of fs.readdirSync(SRC)) if (/\.js(on)?$/.test(f)) out[f] = read(`apps-script/${f}`);
-  out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
+  out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst PROJECT_ID = ${JSON.stringify(projectId)};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
   return out;
 }
 
 module.exports = { makeSeed, bundle };
 
 if (require.main === module) {
-  const { siteId } = JSON.parse(read('config.json'));
+  const { siteId, projectId } = JSON.parse(read('config.json'));
   const { seed, pack } = makeSeed(JSON.parse(read('content.json')));
   const dist = path.join(SRC, 'dist');
   const photos = path.join(__dirname, 'photo-pack');
   for (const d of [dist, photos]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
-  for (const [f, text] of Object.entries(bundle(siteId, seed))) fs.writeFileSync(path.join(dist, f), text);
+  for (const [f, text] of Object.entries(bundle(siteId, seed, projectId))) fs.writeFileSync(path.join(dist, f), text);
   for (const p of pack) {
     const crop = [...(p.crop ? ['-crop', p.crop, '+repage'] : []), ...(p.rotate ? ['-rotate', String(p.rotate)] : [])];
     execFileSync('convert', [path.join(SOURCE, p.from), '-auto-orient', ...crop, '-resize', '2400x2400>', '-strip', '-quality', '92', path.join(photos, p.file)]);
