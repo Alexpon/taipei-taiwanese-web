@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 台北市台灣語協會網站（Google 試算表版）
 
-## Getting Started
+會員填 Google 表單，幹部在試算表打勾，網站就自動更新。沒有後台、沒有主機要顧。
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Google 表單 → 試算表「活動」→ 打勾 → Apps Script 產生網頁 → Firebase Hosting
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 檔案
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| 檔案 | 做什麼 |
+|---|---|
+| `render.js` | 內容進、HTML 出；本機和 Apps Script 共用 |
+| `assets/` | 樣式、會徽、看大圖的程式 |
+| `apps-script/Setup.js` | 第一次建立試算表、表單和觸發器 |
+| `apps-script/Sheet.js` | 收表單、看打勾、寫回狀態 |
+| `apps-script/Photos.js` | 從雲端硬碟拿照片，去掉拍攝地點 |
+| `apps-script/Publish.js` | 產生網頁並放上 Firebase |
+| `build.js` | 本機預覽 |
+| `build-apps-script.js` | 打包給 Apps Script 用 |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+這個 repo 是公開的，所以 `content.json`（第一次匯入的內容）、`config.json` 和照片都不放進來。上線以後，內容以協會的 Google 試算表為準。
 
-## Learn More
+## 本機
 
-To learn more about Next.js, take a look at the following resources:
+需要 Node 22 以上和 ImageMagick，不用裝套件。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+node build.js     # 產生 dist/ 和單檔預覽
+node --test       # 用假的 Google 服務跑完整流程
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 改完程式後更新
 
-## Deploy on Vercel
+```
+node build-apps-script.js
+npx @google/clasp@3.4.1 push --user taigi
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+`config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號" }`。
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 第一次安裝
+
+1. 用協會的 Google 帳號建立 Firebase 專案，開啟 Hosting，並啟用 Firebase Hosting API、Google Drive API。
+2. 把 `photo-pack/` 的照片上傳到雲端硬碟，資料夾名稱是「網站照片」。
+3. 建立綁定試算表的 Apps Script，專案設定裡改用這個 Firebase 專案，然後 `clasp push`。
+4. 在編輯器執行 `setup`。
+5. 打開表單，手動加一題「活動照片」：檔案上傳、只收圖片、最多 10 個。Google 不讓程式加這種題目。
+6. 執行 `requestPublish`，先看預覽網址。
+7. 協會確認內容後，執行 `goLive`，才會更新正式網址。

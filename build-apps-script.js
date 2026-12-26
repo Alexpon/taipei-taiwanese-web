@@ -1,0 +1,49 @@
+// node build-apps-script.js：把 render.js、版面檔案、第一次匯入的內容和 apps-script/ 組成
+// apps-script/dist/（用 clasp push 上去），並把要匯入的照片放進 photo-pack/（上傳到雲端硬碟「網站照片」）
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { SOURCE } = require('./content.js');
+
+const SRC = path.join(__dirname, 'apps-script');
+const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+
+// 同一張照片（裁法也一樣）只放一份，檔名用第一次出現的地方
+function makeSeed(content) {
+  const pack = new Map();
+  const add = (p, name) => {
+    const key = JSON.stringify([p.from, p.crop || '', p.rotate || '']);
+    if (!pack.has(key)) pack.set(key, { ...p, file: `${name}.jpg` });
+    return { file: pack.get(key).file, caption: p.caption || '' };
+  };
+  const { siteUrl, heroPhoto, ...settings } = content.settings;
+  const events = content.events.map((e) => ({ ...e, photos: e.photos.map((p, i) => add(p, `${e.id}_${String(i + 1).padStart(2, '0')}`)) }));
+  const layout = { hero: [add(heroPhoto, 'page-hero')] };
+  for (const [k, v] of Object.entries(content.pagePhotos)) layout[k] = [].concat(v).map((p, i) => add(p, `page-${k}_${i + 1}`));
+  return { seed: { settings, events, layout, photos: [...pack.values()].map((p) => p.file) }, pack: [...pack.values()] };
+}
+
+// render.js 最後一行是給 Node 用的 module.exports，在 Apps Script 會自動略過
+function bundle(siteId, seed) {
+  const assets = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'assets')).map((f) => [`assets/${f}`, fs.readFileSync(path.join(__dirname, 'assets', f)).toString('base64')]));
+  const out = { 'render.js': read('render.js') };
+  for (const f of fs.readdirSync(SRC)) if (/\.js(on)?$/.test(f)) out[f] = read(`apps-script/${f}`);
+  out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
+  return out;
+}
+
+module.exports = { makeSeed, bundle };
+
+if (require.main === module) {
+  const { siteId } = JSON.parse(read('config.json'));
+  const { seed, pack } = makeSeed(JSON.parse(read('content.json')));
+  const dist = path.join(SRC, 'dist');
+  const photos = path.join(__dirname, 'photo-pack');
+  for (const d of [dist, photos]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
+  for (const [f, text] of Object.entries(bundle(siteId, seed))) fs.writeFileSync(path.join(dist, f), text);
+  for (const p of pack) {
+    const crop = [...(p.crop ? ['-crop', p.crop, '+repage'] : []), ...(p.rotate ? ['-rotate', String(p.rotate)] : [])];
+    execFileSync('convert', [path.join(SOURCE, p.from), '-auto-orient', ...crop, '-resize', '2400x2400>', '-strip', '-quality', '92', path.join(photos, p.file)]);
+  }
+  console.log(`程式：${dist}\n照片：${photos}（${pack.length} 張）`);
+}
