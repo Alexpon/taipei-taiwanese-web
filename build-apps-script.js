@@ -2,6 +2,7 @@
 // apps-script/dist/（用 clasp push 上去），並把要匯入的照片放進 photo-pack/（上傳到雲端硬碟「網站照片」）
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { SOURCE } = require('./content.js');
 
@@ -34,6 +35,8 @@ function bundle(config, seed) {
   const out = { 'render.js': read('render.js') };
   for (const f of fs.readdirSync(SRC)) if (/\.js(on)?$/.test(f)) out[f] = read(`apps-script/${f}`);
   out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst PROJECT_ID = ${JSON.stringify(projectId)};\nconst API_KEY = ${JSON.stringify(apiKey)};\nconst OWNER = ${JSON.stringify(owner)};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
+  // 程式有沒有換過：catchUp 看到不一樣就會重新產生網站
+  out['Data.js'] += `const BUILD = '${crypto.createHash('sha256').update(JSON.stringify(out)).digest('hex').slice(0, 16)}';\n`;
   return out;
 }
 

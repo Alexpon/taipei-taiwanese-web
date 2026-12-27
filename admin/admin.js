@@ -166,6 +166,7 @@ ${waiting ? `<button type="button" class="note" data-go="list">有 <b>${waiting}
 <button type="button" class="tile red" data-go="new"><b>新增一場活動</b>放照片、寫幾句話</button>
 <button type="button" class="tile" data-go="list"><b>改以前的活動</b>改字、換照片、拿下來</button>
 <button type="button" class="tile" data-go="fixed"><b>改上課和會費</b>時間、地點、費用</button>
+${site.owner ? '<button type="button" class="tile" data-go="people"><b>誰可以管理</b>加幹部、拿掉幹部</button>' : ''}
 <p><a href="../index.html">看協會網站</a></p></div>`, quiet);
   }
 
@@ -353,6 +354,41 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
     }).join('')}</div><div class="foot"><button type="button" class="btn" data-do="savefixed">儲存並更新網站</button></div>`);
   }
 
+  /* ---------- 誰可以管理（只有協會帳號看得到） ---------- */
+
+  async function people() {
+    enter('people');
+    draft = null; dirty = false;
+    show(`${back()}<div class="pad"><h1>誰可以管理</h1><p>正在拿名單，請等一下。</p><progress class="busy"></progress></div>`);
+    await changePeople({});
+  }
+
+  async function changePeople(change, done = '') {
+    app.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    let list;
+    try { list = (await api('admins', change)).admins; } catch (e) {
+      app.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      if (at === 'people') failed(e.message);
+      return;
+    }
+    if (at !== 'people') return;
+    show(`${back()}<div class="pad"><h1>誰可以管理</h1>${done ? `<p class="good" role="status">${esc(done)}</p>` : ''}
+<h2>加一位幹部</h2><label for="p-mail">他的 Google 信箱</label><input id="p-mail" type="email" inputmode="email" autocapitalize="off" autocomplete="off" maxlength="100" placeholder="例如：abc@gmail.com"><label for="p-name">名字 <small>不寫也可以</small></label><input id="p-name" type="text" autocomplete="off" maxlength="40"><p><button type="button" class="btn" data-do="addperson">加入</button></p>
+<h2 class="gap">名單</h2><ul class="people"><li><span><b>協會帳號</b>一直都可以用</span></li>${list.map((p) => `<li><span><b>${esc(p.name || p.email)}</b>${p.name ? esc(p.email) : ''}</span><button type="button" class="btn line" data-off="${esc(p.email)}">拿掉</button></li>`).join('')}</ul></div>`);
+  }
+
+  async function addPerson() {
+    const mail = $('#p-mail').value.trim();
+    if (!mail) { failed('請寫他的 Google 信箱。'); return; }
+    const url = location.origin + location.pathname;
+    await changePeople({ add: mail, name: $('#p-name').value }, `加好了！請把這個網址傳給他：${url}`);
+  }
+
+  async function dropPerson(mail) {
+    const v = await ask('要把這個人拿掉嗎？', `<p>${esc(mail)} 以後就不能進來改網站。他以前放的活動都還在。</p>`, [['不要拿掉', 'no'], ['拿掉', 'go', 'line']]);
+    if (v === 'go') await changePeople({ remove: mail }, '已經拿掉了。');
+  }
+
   async function saveFixed() {
     const values = {};
     app.querySelectorAll('[data-fixed]').forEach((el) => { const f = site.fixed[el.dataset.fixed]; if (el.value.trim() !== f.value.trim()) values[f.label] = el.value; });
@@ -426,7 +462,7 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
 
   /* ---------- 按鈕 ---------- */
 
-  const PAGES = { home, list, fixed, new: () => { draft = { type: '', title: '', date: today(), place: '', text: '', photos: [] }; step = 1; dirty = false; wizard(); } };
+  const PAGES = { home, list, fixed, people, new: () => { draft = { type: '', title: '', date: today(), place: '', text: '', photos: [] }; step = 1; dirty = false; wizard(); } };
   const stay = async () => dirty && (await ask('還沒有儲存', '<p>現在離開，剛才改的就不見了。</p>', [['留下來繼續改', 'stay'], ['不要了，離開', 'go', 'line']])) !== 'go';
   async function leave(to) {
     if (!(await stay())) PAGES[to]();
@@ -444,19 +480,20 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
     else if (at !== 'home') await leave('home');
     if (at !== 'home') enter(at);
   });
-  const DO = { login, open, next, prev, savefixed: saveFixed, logout: async () => { if (await stay()) return; dirty = false; await auth.signOut(); }, publish: () => save(true), keep: () => save(false), save: () => save(draft.open) };
+  const DO = { login, open, next, prev, savefixed: saveFixed, addperson: addPerson, logout: async () => { if (await stay()) return; dirty = false; await auth.signOut(); }, publish: () => save(true), keep: () => save(false), save: () => save(draft.open) };
 
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-go],[data-do],[data-edit],[data-photo]');
+    const b = e.target.closest('[data-go],[data-do],[data-edit],[data-photo],[data-off]');
     if (!b || b.disabled) return;
     if (b.dataset.go) leave(b.dataset.go);
     else if (b.dataset.do) DO[b.dataset.do]();
     else if (b.dataset.edit) edit(b.dataset.edit);
+    else if (b.dataset.off) dropPerson(b.dataset.off);
     else photoBox(Number(b.dataset.photo));
   });
   app.addEventListener('input', (e) => {
     const t = e.target;
-    if (t.id === 'find' || t.type === 'file') return;
+    if (t.id === 'find' || t.type === 'file' || at === 'people') return;
     dirty = true;
     const old = $('.err'); if (old) old.remove();
     if (!draft) return;

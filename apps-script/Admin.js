@@ -3,16 +3,16 @@
 
 const IDENTITY = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
-const ACTIONS = { list: adminList, thumbs: adminThumbs, photo: adminPhoto, save: adminSave, fixed: adminFixed, publish: adminPublish };
+const ACTIONS = { list: adminList, thumbs: adminThumbs, photo: adminPhoto, save: adminSave, fixed: adminFixed, publish: adminPublish, admins: adminPeople };
 
 function doGet() { return reply({ ok: true }); }
 
 function doPost(e) {
   try {
     const q = JSON.parse(e.postData.contents);
-    checkAdmin(q.token);
+    const who = checkAdmin(q.token);
     if (!Object.keys(ACTIONS).includes(q.action)) throw new Error('看不懂的要求');
-    return reply({ ok: true, ...ACTIONS[q.action](q) });
+    return reply({ ok: true, ...ACTIONS[q.action](q, who) });
   } catch (err) {
     return reply({ error: err.message, code: err.code || '' });
   }
@@ -37,6 +37,29 @@ function checkAdmin(token) {
   const sheet = SpreadsheetApp.getActive().getSheetByName(TAB.admins);
   const list = [OWNER, ...(sheet ? sheet.getDataRange().getValues().slice(1).map((row) => row[0]) : [])].map(sameMail).filter(Boolean);
   if (!list.includes(sameMail(user.email))) stop(`${user.email} 不在管理員名單上`, 'denied');
+  return { owner: sameMail(user.email) === sameMail(OWNER) };
+}
+
+// 名單只有協會帳號能看、能改
+function adminPeople({ add, name, remove }, who) {
+  if (!who.owner) throw new Error('只有協會帳號可以改名單');
+  const lock = sheetLock();
+  lock.waitLock(30000);
+  try {
+    setupAdmins(SpreadsheetApp.getActive());
+    const sheet = SpreadsheetApp.getActive().getSheetByName(TAB.admins);
+    const read = () => sheet.getDataRange().getValues().map((r, i) => ({ row: i + 1, email: String(r[0]).trim(), name: String(r[1] || '') })).slice(1).filter((p) => sameMail(p.email) && sameMail(p.email) !== sameMail(OWNER));
+    if (add) {
+      const email = String(add).trim().toLowerCase();
+      if (!/^[^\s@=]+@[^\s@]+\.[a-z]{2,}$/.test(email) || email.length > 100) throw new Error('信箱好像打錯了，請再看一次');
+      if (sameMail(email) === sameMail(OWNER) || read().some((p) => sameMail(p.email) === sameMail(email))) throw new Error('這個信箱已經在名單上了');
+      sheet.getRange(sheet.getLastRow() + 1, 1, 1, 2).setNumberFormat('@').setValues([[email, plain(name).slice(0, 40)]]);
+    }
+    if (remove) read().filter((p) => sameMail(p.email) === sameMail(remove)).reverse().forEach((p) => sheet.deleteRow(p.row));
+    return { admins: read().map(({ email, name: n }) => ({ email, name: n })) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // 用來發現「我打開以後，別人也改了」
@@ -51,12 +74,12 @@ function adminEvent(r, log) {
   };
 }
 
-function adminList() {
+function adminList(q, who) {
   const ss = SpreadsheetApp.getActive();
   const log = readLog();
   const given = Object.fromEntries(ss.getSheetByName(TAB.fixed).getDataRange().getValues().map(([k, v]) => [String(k).trim(), String(v)]));
   const events = rowsOf(ss.getSheetByName(TAB.events)).filter((r) => String(r.活動名稱).trim() && r.代號).map((r) => adminEvent(r, log));
-  return { events, types: TYPES.map((t) => t.name), fixed: FIXED.map(([label]) => ({ label, value: given[label] || '', optional: MAY_BE_EMPTY.includes(FIXED.find(([l]) => l === label)[1]) })) };
+  return { owner: who.owner, events, types: TYPES.map((t) => t.name), fixed: FIXED.map(([label]) => ({ label, value: given[label] || '', optional: MAY_BE_EMPTY.includes(FIXED.find(([l]) => l === label)[1]) })) };
 }
 
 // 還沒放上網站的照片沒有網址，直接把縮圖傳回去。只給「活動」裡有寫到的照片

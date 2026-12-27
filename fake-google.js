@@ -50,6 +50,7 @@ function world(seedContent = content()) {
       getLastColumn: () => Math.max(0, ...sheet.cells.map((row) => (row || []).length)),
       getRange: (...a) => range(sheet, ...a),
       getDataRange: () => range(sheet, 1, 1, Math.max(1, sheet.getLastRow()), Math.max(1, sheet.getLastColumn())),
+      deleteRow: (at) => sheet.cells.splice(at - 1, 1),
       insertRowsBefore: (at, n) => sheet.cells.splice(at - 1, 0, ...Array.from({ length: n }, () => [])),
     };
     const proxy = new Proxy(sheet, { get: (t, k) => t[k] || (() => proxy) });

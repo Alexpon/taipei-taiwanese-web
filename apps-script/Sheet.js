@@ -59,10 +59,10 @@ function sheetChanged(e) {
   if (e.changeType === 'REMOVE_ROW') requestPublish();
 }
 
-// 每 10 分鐘看一次有沒有沒做完的
+// 每 10 分鐘看一次有沒有沒做完的，或程式剛換新版
 function catchUp() {
-  const { dirty, waiting } = PropertiesService.getScriptProperties().getProperties();
-  if (dirty || waiting) requestPublish();
+  const { dirty, waiting, build } = PropertiesService.getScriptProperties().getProperties();
+  if (dirty || waiting || build !== BUILD) requestPublish();
 }
 
 const matchType = (v) => (TYPES.find((t) => String(v).includes(t.name)) || TYPES[TYPES.length - 1]).name;

@@ -42,6 +42,8 @@ npx @google/clasp@3.4.1 push --user taigi
 npx @google/clasp@3.4.1 update-deployment <部署 ID> --user taigi   # 改到管理頁後端時
 ```
 
+push 之後 10 分鐘內，網站會自動換成新版。
+
 `config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號", "projectId": "Google Cloud 專案 ID" }`；兩個一樣時可以不寫 `projectId`。管理頁另外需要 `apiKey`（Firebase 網頁應用程式）、`adminApi`（Apps Script 網頁應用程式的網址）和 `owner`（協會帳號）。
 
 ## 第一次安裝
@@ -51,6 +53,6 @@ npx @google/clasp@3.4.1 update-deployment <部署 ID> --user taigi   # 改到管
 3. 建立綁定試算表的 Apps Script，然後 `clasp push`。
 4. 在編輯器執行 `setup`。
 5. 打開表單，手動加一題「活動照片」：檔案上傳、只收圖片、最多 10 個。Google 不讓程式加這種題目。
-6. 管理頁：Firebase Authentication 打開 Google 登入，授權網域加上預覽和正式網址；`clasp create-deployment` 後把網址寫進 `config.json`，再 push 和 `update-deployment` 一次。能登入的人寫在試算表「管理員」。
+6. 管理頁：Firebase Authentication 打開 Google 登入，授權網域加上預覽和正式網址；`clasp create-deployment` 後把網址寫進 `config.json`，再 push 和 `update-deployment` 一次。能登入的人由協會帳號在管理頁「誰可以管理」加入。
 7. 執行 `requestPublish`，先看預覽網址。
 8. 協會確認內容後，執行 `goLive`，才會更新正式網址。

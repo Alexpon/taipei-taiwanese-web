@@ -164,7 +164,7 @@ test('管理頁：沒登入、信箱沒驗證、不在名單上都進不去，�
   g.tab('管理員').getRange(3, 1).setValue('a@example.com');
   g.person('stranger@gmail.com');
   const before = JSON.stringify(g.tab('活動').cells);
-  for (const action of ['list', 'thumbs', 'photo', 'save', 'fixed', 'publish', 'goLive', 'constructor']) {
+  for (const action of ['list', 'thumbs', 'photo', 'save', 'fixed', 'publish', 'admins', 'goLive', 'constructor']) {
     assert.equal(g.admin(undefined, action, { event: fresh() }).code, 'login', action);
     assert.equal(g.admin('fake-token', action, { event: fresh() }).code, 'login', action);
     assert.equal(g.admin('a@example.com', action, { event: fresh() }).code, 'login', action);
@@ -283,4 +283,34 @@ test('網站上有管理頁，設定檔不含協會信箱', () => {
   assert.ok(g.page('admin/index.html').includes('noindex'));
   assert.ok(g.page('admin/config.js').includes('"apiKey":"KEY"'));
   assert.ok(!Object.values(g.channels.draft.files).some((h) => g.store[h].includes('owner@gmail.com')));
+});
+
+test('誰可以管理：只有協會帳號能加人、拿掉人，馬上有效', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  g.person('hua@gmail.com');
+  assert.equal(g.admin('hua@gmail.com', 'list').code, 'denied');
+  assert.deepEqual(g.admin(me, 'admins', { add: ' Hua@Gmail.com ', name: '阿華' }).admins, [{ email: 'hua@gmail.com', name: '阿華' }]);
+  assert.equal(g.admin('hua@gmail.com', 'list').owner, false);
+  assert.equal(g.admin(me, 'list').owner, true);
+  for (const more of [{}, { add: 'x@gmail.com' }, { remove: me }]) assert.match(g.admin('hua@gmail.com', 'admins', more).error, /只有協會帳號/);
+  assert.match(g.admin(me, 'admins', { add: 'h.u.a@gmail.com' }).error, /已經在名單/);
+  for (const bad of ['hua', '=A1@x.com', 'a b@gmail.com']) assert.match(g.admin(me, 'admins', { add: bad }).error, /打錯/);
+  g.admin(me, 'admins', { add: 'b@example.com' });
+  assert.deepEqual(g.admin(me, 'admins', { remove: 'hua@gmail.com' }).admins.map((p) => p.email), ['b@example.com']);
+  assert.equal(g.admin('hua@gmail.com', 'list').code, 'denied');
+  g.admin(me, 'admins', { remove: me });
+  assert.ok(g.admin(me, 'list').ok);
+});
+
+test('程式換新版以後，不用人按，網站會自己更新一次', () => {
+  const g = world();
+  g.run('catchUp()');
+  assert.equal(Object.keys(g.versions).length, 1);
+  g.run('catchUp()');
+  assert.equal(Object.keys(g.versions).length, 1, '沒換版就不重做');
+  g.props.build = 'old';
+  g.run('catchUp()');
+  assert.equal(Object.keys(g.versions).length, 2);
+  assert.ok(!g.channels.live, '還是只有預覽網址');
 });

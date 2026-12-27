@@ -48,6 +48,7 @@ function publish() {
   hosting('patch', `${version}?updateMask=status`, { status: 'FINALIZED' });
   hosting('post', `sites/${SITE_ID}/${live ? '' : 'channels/draft/'}releases?versionName=${version}`);
 
+  props.setProperty('build', BUILD);
   writeLog(photos);
   if (waiting) props.setProperty('waiting', '1'); else props.deleteProperty('waiting');
   const time = Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm');
