@@ -1,165 +1,14 @@
-// node --test：用假的試算表、雲端硬碟、Firebase，把「填表 → 打勾 → 網站更新」跑一遍
+// node --test：用假的試算表、雲端硬碟、Firebase，把「填表 → 打勾 → 網站更新」和管理頁跑一遍
 const test = require('node:test');
 const assert = require('node:assert');
-const vm = require('vm');
-const zlib = require('zlib');
-const crypto = require('crypto');
-const { makeSeed, bundle } = require('./build-apps-script.js');
+const { world, content, jpeg } = require('./fake-google.js');
 
-const pic = (n) => ({ from: `src/${n}.jpg`, caption: `圖${n}` });
-const content = () => ({
-  settings: { siteUrl: '', heroPhoto: pic(1), facebook: 'https://example.com/fb', classTime: '週三', classPlace: '甲館', classAddress: '甲路 1 號', classFee: '免費', readingTime: '月底', readingPlace: '乙館 4 樓', talks: '題目甲／講者甲\n題目乙／講者乙', workshopTime: '兩個月一次', workshopPlace: '丙館', feeJoin: '100 元', feeYear: '1,000 元', feeLifetime: '5,000 元' },
-  events: [
-    { id: '20261226-a', type: '讀冊會', title: '讀冊會甲', date: '2026-12-26', place: '乙館', text: '說明', photos: [pic(2), pic(3)] },
-    { id: '2023-b', type: '出遊', title: '宜蘭', date: '2023', text: '', photos: [] },
-  ],
-  pagePhotos: { class: pic(4), reading: pic(3), workshop: pic(5), about: [pic(6), pic(7)], join: pic(8) },
-});
-
-// SOI、APP1（假裝是拍攝地點）、SOF0（寬高）、SOS、內容
-function jpeg(id, px) {
-  const app1 = Buffer.from('Exif\0\0GPS 25.03,121.56');
-  const seg = (mark, body) => Buffer.concat([Buffer.from([0xff, mark, (body.length + 2) >> 8, (body.length + 2) & 255]), body]);
-  const w = px, h = px * 0.75;
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe1, app1), seg(0xc0, Buffer.from([8, h >> 8, h & 255, w >> 8, w & 255, 3])), seg(0xda, Buffer.from([1])), Buffer.from(`${id}@${px}`), Buffer.from([0xff, 0xd9])]);
-}
-
-function world(seedContent = content()) {
-  const { seed } = makeSeed(seedContent);
-  const g = { sheets: [], props: {}, triggers: [], drive: {}, files: new Set(), versions: {}, channels: {}, fetched: [], fail: null };
-  seed.photos.forEach((name) => { g.drive[`drv${name.replace(/\W/g, '_')}`.padEnd(30, 'x')] = { name, mimeType: 'image/jpeg' }; });
-
-  const range = (sheet, r, c, nr = 1, nc = 1) => {
-    const self = {
-      getSheet: () => sheet, getRow: () => r, getColumn: () => c, getLastRow: () => r + nr - 1, getLastColumn: () => c + nc - 1,
-      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (sheet.cells[r - 1 + i] || [])[c - 1 + j] ?? '')),
-      setValues: (v) => {
-        assert.equal(v.length, nr); v.forEach((row) => assert.equal(row.length, nc));
-        v.forEach((row, i) => row.forEach((x, j) => { (sheet.cells[r - 1 + i] = sheet.cells[r - 1 + i] || [])[c - 1 + j] = x; }));
-        return proxy;
-      },
-      setValue: (v) => self.setValues([[v]]),
-      clearContent: () => self.setValues(Array.from({ length: nr }, () => Array(nc).fill(''))),
-    };
-    const proxy = new Proxy(self, { get: (t, k) => t[k] || (() => proxy) }); // 格式類的呼叫都當作成功
-    return proxy;
-  };
-  const makeSheet = (name) => {
-    const sheet = {
-      name, cells: [], getName: () => name, getMaxRows: () => 1000,
-      getLastRow: () => sheet.cells.reduce((last, row, i) => ((row || []).some((v) => v !== '' && v !== undefined) ? i + 1 : last), 0),
-      getLastColumn: () => Math.max(0, ...sheet.cells.map((row) => (row || []).length)),
-      getRange: (...a) => range(sheet, ...a),
-      getDataRange: () => range(sheet, 1, 1, Math.max(1, sheet.getLastRow()), Math.max(1, sheet.getLastColumn())),
-      insertRowsBefore: (at, n) => sheet.cells.splice(at - 1, 0, ...Array.from({ length: n }, () => [])),
-    };
-    const proxy = new Proxy(sheet, { get: (t, k) => t[k] || (() => proxy) });
-    return proxy;
-  };
-  const ss = {
-    getSheetByName: (n) => g.sheets.find((s) => s.getName() === n) || null,
-    insertSheet: (n, at = g.sheets.length) => { const s = makeSheet(n); g.sheets.splice(at, 0, s); return s; },
-    deleteSheet: (s) => { g.sheets = g.sheets.filter((x) => x !== s); },
-    getFormUrl: () => g.form || null, getId: () => 'SS', getUrl: () => 'https://sheet', setSpreadsheetLocale() {}, setSpreadsheetTimeZone() {},
-  };
-  ss.insertSheet('工作表1');
-
-  const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)), getContent: () => [...new Int8Array(body)] });
-  const site = 'https://firebasehosting.googleapis.com/v1beta1/sites/demo';
-  const fetch = (url, o = {}) => {
-    const u = new URL(url);
-    const body = o.contentType === 'application/json' ? JSON.parse(o.payload) : null;
-    if (g.fail && g.fail(url, o)) return reply(500, '壞了');
-    if (u.host === 'www.googleapis.com') {
-      const f = g.drive[u.pathname.split('/').pop()];
-      if (!f) return reply(404, {});
-      const id = u.pathname.split('/').pop();
-      return reply(200, { mimeType: f.mimeType, trashed: !!f.trashed, createdTime: f.createdTime || '2026-01-01T00:00:00Z', ...(f.noThumb ? {} : { thumbnailLink: `https://lh3.googleusercontent.com/drive-storage/${id}=s220` }) });
-    }
-    if (u.host === 'lh3.googleusercontent.com') {
-      const [, id, px] = u.pathname.match(/drive-storage\/(.+)=s(\d+)-rj$/);
-      g.fetched.push(id);
-      return reply(200, jpeg(id, Number(px)));
-    }
-    if (u.host === 'upload-firebasehosting.googleapis.com') {
-      const hash = u.pathname.split('/').pop();
-      const bytes = Buffer.from(Int8Array.from(o.payload));
-      assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), hash);
-      g.files.add(hash); (g.store = g.store || {})[hash] = zlib.gunzipSync(bytes);
-      return reply(200, '');
-    }
-    assert.ok(url.startsWith(site), url);
-    const p = u.pathname.replace('/v1beta1/sites/demo', '');
-    const m = o.method;
-    if (m === 'post' && p === '/versions') { const name = `sites/demo/versions/v${Object.keys(g.versions).length + 1}`; g.versions[name] = { files: {}, config: body.config, status: 'CREATED' }; return reply(200, { name }); }
-    if (m === 'post' && p.endsWith(':populateFiles')) {
-      const v = g.versions[`sites/demo${p.replace(':populateFiles', '')}`];
-      Object.entries(body.files).forEach(([k, h]) => { if (h) v.files[k] = h; else delete v.files[k]; });
-      return reply(200, { uploadRequiredHashes: [...new Set(Object.values(body.files))].filter((h) => h && !g.files.has(h)) });
-    }
-    if (m === 'patch' && p.startsWith('/versions/')) {
-      const v = g.versions[`sites/demo${p}`];
-      if (Object.values(v.files).some((h) => !g.files.has(h))) return reply(400, '還有檔案沒上傳');
-      v.status = body.status; return reply(200, {});
-    }
-    if (p === '/channels/draft' && m === 'patch') return g.channels.draft ? reply(200, { url: 'https://demo--draft-abc.web.app' }) : reply(404, {});
-    if (p === '/channels' && m === 'post') { g.channels.draft = {}; return reply(200, { url: 'https://demo--draft-abc.web.app' }); }
-    if (p === '/channels/live' && m === 'patch') return reply(200, {});
-    if (p.endsWith('releases') && m === 'post') {
-      const v = g.versions[u.searchParams.get('versionName')];
-      assert.equal(v.status, 'FINALIZED');
-      g.channels[p.includes('draft') ? 'draft' : 'live'] = v; return reply(200, {});
-    }
-    throw new Error(`沒有預期的呼叫：${m} ${url}`);
-  };
-
-  const item = new Proxy({}, { get: () => () => item });
-  const form = new Proxy({ setDestination: () => { g.form = 'https://form'; ss.insertSheet('表單回應 1', 0); }, getPublishedUrl: () => 'https://form', getEditUrl: () => 'https://form/edit' }, { get: (t, k) => t[k] || (() => (k.startsWith('add') ? item : form)) });
-  const trigger = (fn) => { const t = new Proxy({ create: () => g.triggers.push(fn) }, { get: (x, k) => x[k] || (() => t) }); return t; };
-  const chain = new Proxy({}, { get: () => () => chain });
-  const ctx = vm.createContext({
-    console: { log() {} },
-    SpreadsheetApp: { getActive: () => ss, newDataValidation: () => chain },
-    DriveApp: { getFoldersByName: () => ({ hasNext: () => true, next: () => ({ getFiles: () => { const l = Object.entries(g.drive); return { hasNext: () => l.length > 0, next: () => { const [id, f] = l.shift(); return { getName: () => f.name, getId: () => id }; } }; } }) }) },
-    FormApp: { create: () => form, openByUrl: () => form, DestinationType: { SPREADSHEET: 1 } },
-    ScriptApp: { getOAuthToken: () => 'T', getProjectTriggers: () => g.triggers.map((f) => ({ getHandlerFunction: () => f })), newTrigger: trigger },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => g.props[k] ?? null, setProperty: (k, v) => { g.props[k] = v; }, deleteProperty: (k) => { delete g.props[k]; }, getProperties: () => ({ ...g.props }) }) },
-    LockService: { getScriptLock: () => ({ tryLock: () => !g.locked, releaseLock() {} }), getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    UrlFetchApp: { fetch, fetchAll: (l) => l.map((r) => fetch(r.url, r)) },
-    Utilities: {
-      newBlob: (d) => ({ getBytes: () => (typeof d === 'string' ? [...new Int8Array(Buffer.from(d))] : d) }),
-      gzip: (b) => ({ getBytes: () => [...new Int8Array(zlib.gzipSync(Buffer.from(Int8Array.from(b.getBytes()))))] }),
-      computeDigest: (_, b) => [...new Int8Array(crypto.createHash('sha256').update(Buffer.from(Int8Array.from(b))).digest())],
-      DigestAlgorithm: { SHA_256: 1 }, base64Decode: (s) => [...new Int8Array(Buffer.from(s, 'base64'))], getUuid: () => crypto.randomUUID(),
-      formatDate: (d, _, f) => (f === 'yyyy-MM-dd' ? new Date(d.getTime() + 288e5).toISOString().slice(0, 10) : '1/2 03:04'),
-    },
-  });
-  vm.runInContext(Object.entries(bundle('demo', seed)).filter(([f]) => f.endsWith('.js')).map(([, s]) => s).join('\n'), ctx);
-  g.run = (code) => vm.runInContext(code, ctx);
-  g.call = (fn, e) => { ctx.__e = e; return g.run(`${fn}(__e)`); };
-  g.tab = (n) => ss.getSheetByName(n);
-  g.rows = () => g.run('rowsOf(SpreadsheetApp.getActive().getSheetByName("活動"))');
-  g.edit = (tab, row, col, v) => { const r = g.tab(tab).getRange(row, col); r.setValue(v); g.call('sheetEdited', { range: r }); };
-  g.page = (path, ch = 'draft') => { const h = g.channels[ch].files[`/${path}`]; return h && g.store[h].toString(); };
-  // 會員送出表單
-  g.submit = (row) => {
-    const s = g.tab('表單回應 1');
-    if (!s.getLastRow()) s.getRange(1, 1, 1, 6).setValues([['時間戳記', '這是什麼活動？', '活動名稱', '活動日期', '說幾句話', '活動照片']]);
-    const at = s.getLastRow() + 1;
-    s.getRange(at, 1, 1, 6).setValues([['now', ...row]]);
-    g.call('formSubmitted', { range: s.getRange(at, 1, 1, 6) });
-    return at;
-  };
-  g.addPhoto = (key, extra = {}) => { const id = `new-${key}`.padEnd(30, 'z'); g.drive[id] = { name: key, mimeType: 'image/jpeg', ...extra }; return id; };
-  g.run('setup()');
-  return g;
-}
 const C = { 公開: 1, 活動名稱: 3, 日期: 4, 說明: 6, 照片: 7, 狀態: 9 };
 
 test('setup 匯入現有內容，重複執行不會多出東西', () => {
   const g = world();
   g.run('setup()');
-  assert.deepEqual(g.sheets.map((s) => s.getName()).sort(), ['固定資料', '活動', '照片紀錄', '版面照片', '表單回應 1'].sort());
+  assert.deepEqual(g.sheets.map((s) => s.getName()).sort(), ['固定資料', '活動', '照片紀錄', '版面照片', '管理員', '表單回應 1'].sort());
   assert.deepEqual([...g.triggers].sort(), ['catchUp', 'formSubmitted', 'sheetChanged', 'sheetEdited']);
   assert.equal(g.rows().length, 2);
   assert.equal(g.rows()[0].照片說明, '圖2\n圖3');
@@ -302,4 +151,136 @@ test('有人正在更新時不會同時跑兩個', () => {
   g.locked = false;
   g.run('catchUp()');
   assert.ok(g.channels.draft);
+});
+
+/* ---------- 管理頁 ---------- */
+
+const fresh = (more = {}) => ({ type: '出遊', title: '大溝溪', date: '2027-01-16', place: '內湖', text: '真歡喜', open: true, photos: [], ...more });
+const jpegText = (id = 'x') => jpeg(id, 800).toString('base64');
+
+test('管理頁：沒登入、信箱沒驗證、不在名單上都進不去，也改不到東西', () => {
+  const g = world();
+  g.person('a@example.com', { emailVerified: false });
+  g.tab('管理員').getRange(3, 1).setValue('a@example.com');
+  g.person('stranger@gmail.com');
+  const before = JSON.stringify(g.tab('活動').cells);
+  for (const action of ['list', 'thumbs', 'photo', 'save', 'fixed', 'publish', 'goLive', 'constructor']) {
+    assert.equal(g.admin(undefined, action, { event: fresh() }).code, 'login', action);
+    assert.equal(g.admin('fake-token', action, { event: fresh() }).code, 'login', action);
+    assert.equal(g.admin('a@example.com', action, { event: fresh() }).code, 'login', action);
+    assert.equal(g.admin('stranger@gmail.com', action, { event: fresh() }).code, 'denied', action);
+  }
+  assert.equal(JSON.stringify(g.tab('活動').cells), before);
+  assert.equal(Object.keys(g.versions).length, 0);
+  assert.match(g.admin('owner@gmail.com', 'goLive').error, /看不懂/, '管理頁不能正式公開');
+});
+
+test('管理頁：名單加人就進得去，刪掉就進不去；協會帳號永遠可以', () => {
+  const g = world();
+  g.person('tan.a.hua@gmail.com');
+  const cell = g.tab('管理員').getRange(3, 1);
+  cell.setValue(' TanAHua@Gmail.com ');
+  assert.ok(g.admin('tan.a.hua@gmail.com', 'list').ok);
+  cell.setValue('');
+  assert.equal(g.admin('tan.a.hua@gmail.com', 'list').code, 'denied');
+  g.tab('管理員').getRange(2, 1).setValue('');
+  assert.ok(g.admin('owner@gmail.com', 'list').ok);
+});
+
+test('管理頁：新增活動和照片 → 上網站 → 改 → 拿下來', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  const [a, b] = [g.admin(me, 'photo', { data: jpegText('a') }), g.admin(me, 'photo', { data: jpegText('b') })];
+  assert.ok(a.id && b.id && a.id !== b.id);
+  assert.ok(!g.drive[a.id].bytes.includes('GPS'), '拍攝地點不進雲端硬碟');
+  assert.equal(g.drive[a.id].parents[0], g.drive[b.id].parents[0]);
+  assert.equal(g.drive[g.drive[a.id].parents[0]].name, '管理頁上傳的照片');
+
+  const { id } = g.admin(me, 'save', { event: fresh({ photos: [{ id: a.id, caption: '第一張' }, { id: b.id, caption: '' }] }) });
+  assert.match(id, /^20270116-/);
+  assert.deepEqual(g.admin(me, 'publish'), { ok: true, busy: false, waiting: false });
+  let html = g.page(`events/${id}/index.html`);
+  assert.ok(html.includes('大溝溪') && html.includes('第一張'));
+  assert.equal((html.match(/class="zoom"/g) || []).length, 2);
+
+  let e = g.admin(me, 'list').events.find((x) => x.id === id);
+  assert.ok(e.open && !e.waiting && g.channels.draft.files[`/${e.photos[0].src}`]);
+  assert.ok(g.admin(me, 'save', { event: { ...e, title: '大溝溪兩日', photos: [e.photos[1]] } }).ok);
+  g.admin(me, 'publish');
+  html = g.page(`events/${id}/index.html`);
+  assert.ok(html.includes('大溝溪兩日') && !html.includes('第一張'));
+
+  e = g.admin(me, 'list').events.find((x) => x.id === id);
+  g.admin(me, 'save', { event: { ...e, open: false } });
+  g.admin(me, 'publish');
+  assert.ok(!g.page('events/index.html').includes('大溝溪'));
+  assert.equal(g.rows().filter((r) => r.代號 === id).length, 1, '試算表裡還在');
+});
+
+test('管理頁：會員投稿看得到縮圖，先存著還是等幹部看，放上去才公開', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  const p = g.addPhoto('m');
+  const secret = g.addPhoto('secret');
+  g.submit(['出遊', '=IMPORTXML("x")', g.run('new Date("2027-01-16T00:00:00+08:00")'), '=1+1', `https://drive.google.com/open?id=${p}`]);
+  let e = g.admin(me, 'list').events.find((x) => x.waiting);
+  assert.equal(e.title, 'IMPORTXML("x")', '會員填的字不會變成公式');
+  assert.equal(e.text, '1+1');
+  const { thumbs } = g.admin(me, 'thumbs', { ids: [p, secret] });
+  assert.deepEqual(Object.keys(thumbs), [p], '沒寫在活動裡的檔案拿不到');
+
+  g.admin(me, 'save', { event: { ...e, title: '投稿', open: false } });
+  e = g.admin(me, 'list').events.find((x) => x.id === e.id);
+  assert.ok(e.waiting && e.title === '投稿');
+  g.admin(me, 'save', { event: { ...e, open: true } });
+  g.admin(me, 'publish');
+  assert.ok(g.page('events/index.html').includes('投稿'));
+});
+
+test('管理頁：兩個人同時改，後面那個會被擋下來', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  const [e] = g.admin(me, 'list').events;
+  assert.ok(g.admin(me, 'save', { event: { ...e, title: '先改的' } }).ok);
+  assert.equal(g.admin(me, 'save', { event: { ...e, title: '後改的' } }).code, 'changed');
+  assert.equal(g.rows()[0].活動名稱, '先改的');
+  assert.equal(g.admin(me, 'save', { event: fresh({ id: 'gone' }) }).code, 'changed');
+});
+
+test('管理頁：填錯會說原因，不會存進去', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  const n = g.rows().length;
+  for (const [bad, why] of [[{ title: '  ' }, /活動名稱/], [{ date: '2027-02-30' }, /日期/], [{ type: '別的' }, /哪一種/], [{ photos: [{ id: '../x' }] }, /還沒傳好/]]) {
+    assert.match(g.admin(me, 'save', { event: fresh(bad) }).error, why);
+  }
+  assert.match(g.admin(me, 'photo', { data: Buffer.from('<html>').toString('base64') }).error, /不是照片/);
+  assert.match(g.admin(me, 'fixed', { values: { 入會費: '' } }).error, /不能空白/);
+  assert.match(g.admin(me, 'fixed', { values: { 'Facebook 社團網址': 'javascript:alert(1)' } }).error, /https/);
+  assert.equal(g.rows().length, n);
+});
+
+test('管理頁：改會費會更新網站；更新失敗會說，內容不會不見', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  g.admin(me, 'fixed', { values: { 入會費: '300 元', 亂寫的: 'x' } });
+  g.admin(me, 'publish');
+  assert.ok(g.page('join/index.html').includes('300 元'));
+  g.admin(me, 'fixed', { values: { 入會費: '400 元' } });
+  g.fail = (url) => url.includes('status');
+  assert.match(g.admin(me, 'publish').error, /內容存好了，但網站沒有更新成功/);
+  g.fail = null;
+  g.locked = true;
+  assert.equal(g.admin(me, 'publish').busy, true);
+  g.locked = false;
+  g.run('catchUp()');
+  assert.ok(g.page('join/index.html').includes('400 元'));
+});
+
+test('網站上有管理頁，設定檔不含協會信箱', () => {
+  const g = world();
+  g.run('requestPublish()');
+  assert.ok(g.page('admin/index.html').includes('noindex'));
+  assert.ok(g.page('admin/config.js').includes('"apiKey":"KEY"'));
+  assert.ok(!Object.values(g.channels.draft.files).some((h) => g.store[h].includes('owner@gmail.com')));
 });

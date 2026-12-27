@@ -1,9 +1,10 @@
 # 台北市台灣語協會網站（Google 試算表版）
 
-會員填 Google 表單，幹部在試算表打勾，網站就自動更新。沒有後台、沒有主機要顧。
+幹部用手機打開管理頁（網站的 `/admin/`）新增和修改活動，網站就自動更新。資料都在 Google 試算表，直接改試算表也可以。沒有主機要顧。
 
 ```
-Google 表單 → 試算表「活動」→ 打勾 → Apps Script 產生網頁 → Firebase Hosting
+管理頁（Google 帳號登入）─┐
+Google 表單 → 打勾 ────────┴→ 試算表「活動」→ Apps Script 產生網頁 → Firebase Hosting
 ```
 
 ## 檔案
@@ -16,6 +17,9 @@ Google 表單 → 試算表「活動」→ 打勾 → Apps Script 產生網頁 �
 | `apps-script/Sheet.js` | 收表單、看打勾、寫回狀態 |
 | `apps-script/Photos.js` | 從雲端硬碟拿照片，去掉拍攝地點 |
 | `apps-script/Publish.js` | 產生網頁並放上 Firebase |
+| `apps-script/Admin.js` | 管理頁的後端：確認登入的人在「管理員」名單上，再改試算表 |
+| `admin/` | 管理頁的畫面 |
+| `fake-google.js` | 測試用的假 Google 服務 |
 | `build.js` | 本機預覽 |
 | `build-apps-script.js` | 打包給 Apps Script 用 |
 
@@ -35,9 +39,10 @@ node --test       # 用假的 Google 服務跑完整流程
 ```
 node build-apps-script.js
 npx @google/clasp@3.4.1 push --user taigi
+npx @google/clasp@3.4.1 update-deployment <部署 ID> --user taigi   # 改到管理頁後端時
 ```
 
-`config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號", "projectId": "Google Cloud 專案 ID" }`；兩個一樣時可以不寫 `projectId`。
+`config.json` 的格式是 `{ "siteId": "Firebase Hosting 的網站代號", "projectId": "Google Cloud 專案 ID" }`；兩個一樣時可以不寫 `projectId`。管理頁另外需要 `apiKey`（Firebase 網頁應用程式）、`adminApi`（Apps Script 網頁應用程式的網址）和 `owner`（協會帳號）。
 
 ## 第一次安裝
 
@@ -46,5 +51,6 @@ npx @google/clasp@3.4.1 push --user taigi
 3. 建立綁定試算表的 Apps Script，然後 `clasp push`。
 4. 在編輯器執行 `setup`。
 5. 打開表單，手動加一題「活動照片」：檔案上傳、只收圖片、最多 10 個。Google 不讓程式加這種題目。
-6. 執行 `requestPublish`，先看預覽網址。
-7. 協會確認內容後，執行 `goLive`，才會更新正式網址。
+6. 管理頁：Firebase Authentication 打開 Google 登入，授權網域加上預覽和正式網址；`clasp create-deployment` 後把網址寫進 `config.json`，再 push 和 `update-deployment` 一次。能登入的人寫在試算表「管理員」。
+7. 執行 `requestPublish`，先看預覽網址。
+8. 協會確認內容後，執行 `goLive`，才會更新正式網址。

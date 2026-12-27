@@ -3,6 +3,11 @@
 
 const BUSY = '網站更新中，約一分鐘';
 
+// 觸發器和管理頁都是協會帳號在跑，所以用同一把使用者鎖（管理頁裡拿不到文件鎖）
+const sheetLock = () => LockService.getUserLock();
+// 開頭的「=」拿掉，別人填的字才不會變成試算表公式
+const plain = (v) => String(v == null ? '' : v).trim().replace(/^[=\s]+/, '');
+
 // 會員送出表單 → 在「活動」最上面加一列，等幹部打勾
 function formSubmitted(e) {
   const from = e.range.getSheet();
@@ -10,11 +15,11 @@ function formSubmitted(e) {
   const heads = from.getRange(1, 1, 1, width).getValues()[0].map(String);
   const row = from.getRange(e.range.getRow(), 1, 1, width).getValues()[0];
   const get = (word) => { const i = heads.findIndex((h) => h.includes(word)); return i < 0 ? '' : row[i]; };
-  const title = String(get('名稱')).trim();
+  const title = plain(get('名稱'));
   if (!title) return;
   const date = toDate(get('日期'));
   const sheet = SpreadsheetApp.getActive().getSheetByName(TAB.events);
-  const lock = LockService.getDocumentLock();
+  const lock = sheetLock();
   lock.waitLock(30000);
   try {
     const id = `${date.replace(/-/g, '')}-${e.range.getRow()}`;
@@ -23,10 +28,10 @@ function formSubmitted(e) {
     sheet.insertRowsBefore(2, 1);
     formatRows(sheet, 2, 1);
     sheet.getRange(2, 1, 1, COL.length).setValues([[
-      false, matchType(get('什麼活動')), title, date, '', String(get('幾句話')),
+      false, matchType(get('什麼活動')), title, date, '', plain(get('幾句話')),
       photoIds(get('照片')).map((p) => `https://drive.google.com/open?id=${p}`).join('\n'), '', WAITING, id,
     ]]);
-    sheet.getRange(2, 1, 1, COL.length).setBackground('#fff6d6').setFontColor('#1d2a24').setFontWeight('normal').setFontSize(13).setWrap(true).setVerticalAlignment('top');
+    rowStyle(sheet, 2, true);
   } finally {
     lock.releaseLock();
   }
@@ -133,7 +138,7 @@ function readSite() {
 function writeStatus(status, overall) {
   const ss = SpreadsheetApp.getActive();
   const sheet = ss.getSheetByName(TAB.events);
-  const lock = LockService.getDocumentLock();
+  const lock = sheetLock();
   lock.waitLock(30000);
   try {
     const rows = rowsOf(sheet);

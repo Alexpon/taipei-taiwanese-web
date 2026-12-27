@@ -1,7 +1,7 @@
 // 第一次使用時執行一次 setup()：建立試算表各頁、匯入現有活動、建立表單、設定自動更新。
 // 重複執行不會重複建立。
 
-const TAB = { events: '活動', fixed: '固定資料', layout: '版面照片', log: '照片紀錄' };
+const TAB = { events: '活動', fixed: '固定資料', layout: '版面照片', log: '照片紀錄', admins: '管理員' };
 const COL = ['公開', '種類', '活動名稱', '日期', '地點', '說明', '照片', '照片說明', '狀態', '代號'];
 const FIXED = [
   ['台語班時間', 'classTime'], ['台語班地點', 'classPlace'], ['台語班地址', 'classAddress'], ['台語班費用', 'classFee'],
@@ -29,6 +29,7 @@ function setup() {
     log.getRange(1, 1, 1, 5).setValues([['照片', '寬', '高', '大張', '小張']]);
     log.hideSheet();
   }
+  setupAdmins(ss);
   const blank = ss.getSheetByName('工作表1') || ss.getSheetByName('Sheet1');
   if (blank && blank.getLastRow() === 0) ss.deleteSheet(blank);
   const form = setupForm(ss);
@@ -98,6 +99,16 @@ function setupLayout(ss, seed, link) {
   sheet.setColumnWidth(1, 200).setColumnWidth(2, 420).setColumnWidth(3, 360);
 }
 
+// 名單上的 Google 帳號可以用管理頁
+function setupAdmins(ss) {
+  if (ss.getSheetByName(TAB.admins)) return;
+  const sheet = ss.insertSheet(TAB.admins);
+  sheet.getRange(1, 1, 2, 2).setValues([['Google 信箱', '名字（可以不寫）'], [OWNER, '協會帳號']]);
+  sheet.getRange(1, 1).setNote('一行一個信箱。要讓人用管理頁就加在下面，不要了就把那一行刪掉。');
+  headerStyle(sheet, 2);
+  sheet.setColumnWidth(1, 360).setColumnWidth(2, 220);
+}
+
 function headerStyle(sheet, width) {
   sheet.setFrozenRows(1);
   sheet.getRange(1, 1, 1, width).setBackground('#175338').setFontColor('#ffffff').setFontWeight('bold');
@@ -108,8 +119,12 @@ function formatRows(sheet, row, count) {
   const at = (name) => sheet.getRange(row, COL.indexOf(name) + 1, count, 1);
   at('公開').insertCheckboxes();
   at('種類').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(TYPES.map((t) => t.name), true).setAllowInvalid(false).build());
-  at('日期').setNumberFormat('@'); // 當文字存，才能只寫年或年月
-  at('代號').setNumberFormat('@');
+  // 當文字存：日期才能只寫年或年月，活動名稱寫「3/4」也不會變成日期
+  ['活動名稱', '日期', '地點', '說明', '照片說明', '代號'].forEach((name) => at(name).setNumberFormat('@'));
+}
+
+function rowStyle(sheet, row, waiting) {
+  sheet.getRange(row, 1, 1, COL.length).setBackground(waiting ? '#fff6d6' : null).setFontColor('#1d2a24').setFontWeight('normal').setFontSize(13).setWrap(true).setVerticalAlignment('top');
 }
 
 function setupForm(ss) {
