@@ -30,13 +30,13 @@ const adminConfig = ({ siteId, projectId = siteId, apiKey = '', adminApi = '' })
 const adminPage = ({ siteId, projectId = siteId }) => read('admin/index.html').replace('AUTH_DOMAIN', `${projectId}.firebaseapp.com`);
 
 function bundle(config, seed) {
-  const { siteId, projectId = siteId, apiKey = '', owner = '', live = false } = config;
+  const { siteId, projectId = siteId, apiKey = '', owner = '', live = false, googleVerify = '' } = config;
   const assets = Object.fromEntries(['assets', 'admin'].flatMap((d) => fs.readdirSync(path.join(__dirname, d)).map((f) => [`${d}/${f}`, fs.readFileSync(path.join(__dirname, d, f)).toString('base64')])));
   assets['admin/index.html'] = Buffer.from(adminPage(config)).toString('base64');
   assets['admin/config.js'] = Buffer.from(adminConfig(config)).toString('base64');
   const out = { 'render.js': read('render.js') };
   for (const f of fs.readdirSync(SRC)) if (/\.js(on)?$/.test(f)) out[f] = read(`apps-script/${f}`);
-  out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst PROJECT_ID = ${JSON.stringify(projectId)};\nconst API_KEY = ${JSON.stringify(apiKey)};\nconst OWNER = ${JSON.stringify(owner)};\nconst LIVE = ${live === true};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
+  out['Data.js'] = `// 由 build-apps-script.js 產生\nconst SITE_ID = ${JSON.stringify(siteId)};\nconst PROJECT_ID = ${JSON.stringify(projectId)};\nconst API_KEY = ${JSON.stringify(apiKey)};\nconst OWNER = ${JSON.stringify(owner)};\nconst LIVE = ${live === true};\nconst GOOGLE_VERIFY = ${JSON.stringify(googleVerify)};\nconst ASSETS = ${JSON.stringify(assets)};\nconst SEED = ${JSON.stringify(seed, null, 1)};\n`;
   // 程式有沒有換過：catchUp 看到不一樣就會重新產生網站
   out['Data.js'] += `const BUILD = '${crypto.createHash('sha256').update(JSON.stringify(out)).digest('hex').slice(0, 16)}';\n`;
   return out;

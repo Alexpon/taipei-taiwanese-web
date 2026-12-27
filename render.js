@@ -50,9 +50,9 @@ function img(root, p, { alt, large = false, lazy = true, sizes = '' } = {}) {
   return `<img src="${root}${esc(large ? p.large : p.small)}" width="${p.w}" height="${p.h}" alt="${esc(alt || p.caption)}"${srcset(root, p, sizes)}${lazy ? ' loading="lazy"' : ' fetchpriority="high"'}>`;
 }
 
-function page({ path, title, description, current, body, settings, ogPhoto, root }) {
+function page({ path, title, description, current, body, settings, ogPhoto, root, head = '' }) {
   root = root == null ? '../'.repeat(path.split('/').length - 1) : root;
-  const full = title ? `${title}｜${NAME}` : NAME;
+  const full = title ? `${title}｜${NAME}` : `${NAME}｜台語班、讀冊會、出遊`;
   const base = settings.siteUrl ? settings.siteUrl.replace(/\/?$/, '/') : '';
   const nav = NAV.map(([href, label]) =>
     `<a href="${root}${href}index.html"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
@@ -71,7 +71,7 @@ function page({ path, title, description, current, body, settings, ogPhoto, root
 <meta property="og:description" content="${esc(description)}">
 ${base ? `<meta property="og:url" content="${esc(base + path.replace(/index\.html$/, ''))}">
 <meta property="og:image" content="${esc(base + (ogPhoto || settings.heroPhoto).large)}">
-` : ''}<link rel="icon" href="${root}assets/favicon.png">
+` : ''}${base && path !== '404.html' ? `<link rel="canonical" href="${esc(base + path.replace(/index\.html$/, ''))}">\n` : ''}${head}<link rel="icon" href="${root}assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${esc(fontLink(`${main}${nav}${NAME}跳到主要內容2003 年成立，推廣台灣語文的非營利團體Facebook 社團`))}">
@@ -203,9 +203,12 @@ function renderSite(content) {
   const s = content.settings;
   const events = content.events.slice().sort(byNewest);
   const out = {};
+  const base = s.siteUrl ? s.siteUrl.replace(/\/?$/, '/') : '';
+  // 給搜尋引擎看的協會資料，畫面上看不到
+  const about = { '@context': 'https://schema.org', '@type': 'Organization', name: NAME, alternateName: '台北市台語協會', url: base, logo: `${base}assets/emblem.png`, foundingDate: '2003', sameAs: [s.facebook] };
   const add = (path, o) => { out[path] = page({ path, settings: s, ...o }); };
 
-  add('index.html', { title: '', current: '', description: '咱來講台語、讀台文，有閒就相約來去踏青。看協會的活動、台語班、讀冊會和出遊照片。', body: homePage(content, events) });
+  add('index.html', { title: '', current: '', head: base ? `${s.googleVerify ? `<meta name="google-site-verification" content="${esc(s.googleVerify)}">\n` : ''}<script type="application/ld+json">${JSON.stringify(about).replace(/</g, '\\u003c')}</script>\n` : '', description: '咱來講台語、讀台文，有閒就相約來去踏青。看協會的活動、台語班、讀冊會和出遊照片。', body: homePage(content, events) });
   add('events/index.html', { title: '活動', current: 'events/', description: '協會的出遊、讀冊會、台語班和其他活動。', body: listPage(events) });
   TYPES.forEach((t) => add(`events/${t.slug}/index.html`, { title: `活動：${t.name}`, current: 'events/', description: `協會的活動：${t.name}`, body: listPage(events, t) }));
   events.forEach((e, i) => add(`events/${e.id}/index.html`, {
@@ -218,6 +221,11 @@ function renderSite(content) {
   add('join/index.html', { title: '加入協會', current: 'join/', ogPhoto: content.pagePhotos.join, description: `入會費 ${s.feeJoin}，每年會費 ${s.feeYear}。`, body: joinPage(content) });
   // 找不到頁面時，網址可能在任何一層，所以從網站根目錄連
   add('404.html', { title: '找不到這一頁', root: '/', description: '找不到這一頁', body: (root) => `<div class="wrap"><h1>找不到這一頁</h1><p>這一頁可能已經移走了。</p><p class="more"><a href="${root}index.html">回首頁</a></p></div>` });
+  if (base) {
+    const pages = Object.keys(out).filter((p) => p !== '404.html').map((p) => `<url><loc>${esc(encodeURI(base + p.replace(/index\.html$/, '')))}</loc></url>`);
+    out['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.join('\n')}\n</urlset>\n`;
+    out['robots.txt'] = `User-agent: *\nAllow: /\n\nSitemap: ${base}sitemap.xml\n`;
+  }
   return out;
 }
 

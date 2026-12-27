@@ -356,3 +356,13 @@ test('設定寫了 live 才會自動正式公開，沒寫就只到預覽網址',
   g.run('catchUp()');
   assert.equal(Object.keys(g.versions).length, n, '只公開一次');
 });
+
+test('Google 驗證碼有寫才放在首頁', () => {
+  const g = world(content(), { googleVerify: 'abc-123' });
+  g.run('requestPublish()');
+  assert.ok(g.page('index.html').includes('<meta name="google-site-verification" content="abc-123">'));
+  assert.ok(g.page('sitemap.xml').includes('/events/20261226-a/') && g.page('robots.txt').includes('sitemap.xml'));
+  const none = world();
+  none.run('requestPublish()');
+  assert.ok(!none.page('index.html').includes('google-site-verification'));
+});

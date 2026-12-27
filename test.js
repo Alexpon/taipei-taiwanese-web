@@ -45,6 +45,23 @@ test('有網址時，每場活動分享出去有自己的照片', () => {
   assert.ok(out['events/b/index.html'].includes('og:image" content="https://x.web.app/photos/hero.jpg"'));
 });
 
+test('有網址時，有給搜尋引擎看的網站地圖和固定網址', () => {
+  const c = base();
+  c.settings.siteUrl = 'https://x.web.app';
+  c.settings.facebook = 'https://example.com/</script><b>';
+  const out = renderSite(c);
+  const locs = [...out['sitemap.xml'].matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(locs.includes('https://x.web.app/') && locs.includes('https://x.web.app/events/a/'));
+  assert.equal(locs.length, Object.keys(out).filter((p) => p.endsWith('.html')).length - 1);
+  assert.ok(out['robots.txt'].includes('Sitemap: https://x.web.app/sitemap.xml'));
+  assert.ok(out['events/a/index.html'].includes('rel="canonical" href="https://x.web.app/events/a/"'));
+  assert.ok(!out['404.html'].includes('canonical'));
+  const data = out['index.html'].match(/ld\+json">(.*?)<\/script>/)[1];
+  assert.equal(JSON.parse(data).foundingDate, '2003');
+  assert.equal(JSON.parse(data).sameAs[0], c.settings.facebook);
+  assert.ok(!('sitemap.xml' in renderSite(base())), '本機預覽不需要');
+});
+
 const dist = path.join(__dirname, 'dist');
 test('dist 裡每個連結和照片都在，沒有漏字', { skip: !fs.existsSync(dist) && '還沒執行 node build.js' }, () => {
   const pages = fs.readdirSync(dist, { recursive: true }).filter((f) => f.endsWith('.html'));

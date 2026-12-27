@@ -88,7 +88,7 @@ function buildFiles(site, photos, url) {
   };
   const one = (key) => photo(site.layout[key][0]);
   const pages = renderSite({
-    settings: { ...site.settings, siteUrl: url, heroPhoto: one('hero') },
+    settings: { ...site.settings, siteUrl: url, googleVerify: GOOGLE_VERIFY, heroPhoto: one('hero') },
     events: site.events.map((e) => ({ ...e, photos: e.photos.filter((p) => photos[p.from]).map(photo) })),
     pagePhotos: { class: one('class'), reading: one('reading'), workshop: one('workshop'), join: one('join'), about: site.layout.about.map(photo) },
   });
