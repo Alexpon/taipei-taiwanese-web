@@ -30,6 +30,7 @@ p+p{margin-top:12px}
 .pad>a.btn{color:#fff}.pad>a.btn.line{color:var(--deep)}
 .btn+.btn,p+.btn{margin-top:14px}
 #after{margin-bottom:18px}
+input+p{margin-top:18px}
 .btn+p{margin-top:22px}
 .foot{position:sticky;bottom:0;background:#fff;border-top:2px solid var(--line);padding:12px 16px calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px}
 .foot .btn{margin:0}
