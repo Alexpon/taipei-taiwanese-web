@@ -5,7 +5,15 @@
   const who = document.getElementById('who');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const $ = (s, root = app) => root.querySelector(s);
+  const net = document.getElementById('net');
   const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // 上次看到的內容記在這支手機，下次打開馬上就有畫面；登出就清掉
+  const KEEP = 'admin-site';
+  const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify(site, (k, v) => (k === 'thumb' || k === 'local' ? undefined : v))); } catch (e) { /* 存不下就算了 */ } };
+  const forget = () => { site = null; try { localStorage.removeItem(KEEP); } catch (e) { /* 沒關係 */ } };
+  const recall = () => { try { return JSON.parse(localStorage.getItem(KEEP)); } catch (e) { return null; } };
+  let ready;
+  const signedIn = new Promise((ok) => { ready = ok; });
   let auth, at = 'home', guard = false, site = null, draft = null, step = 1, dirty = false, uploading = Promise.resolve();
 
   // LINE、Facebook 裡面打開的網頁不能用 Google 登入，要換到手機的瀏覽器
@@ -17,6 +25,7 @@
   }
 
   async function api(action, data = {}) {
+    await signedIn;
     const user = auth.currentUser;
     if (!user) throw Object.assign(new Error('請先登入'), { code: 'login' });
     const token = await user.getIdToken();
@@ -32,8 +41,9 @@
 
   /* ---------- 共用畫面 ---------- */
 
-  function show(html) {
+  function show(html, quiet) {
     app.innerHTML = html;
+    if (quiet) return;
     window.scrollTo(0, 0);
     const h = $('h1');
     if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
@@ -84,15 +94,19 @@
     }
   }
 
+  const logoutButton = () => { who.innerHTML = '<button type="button" data-do="logout">登出</button>'; };
+
+  // 有上次的內容就先用，後面再悄悄換成最新的
   async function open() {
-    show('<div class="pad"><h1>正在打開</h1><p>請等一下，大約幾秒鐘。</p><progress class="busy"></progress></div>');
-    who.innerHTML = '<button type="button" data-do="logout">登出</button>';
+    logoutButton();
+    if (!site) show('<div class="pad"><h1>正在打開</h1><p>第一次會比較久，大約幾秒鐘。</p><progress class="busy"></progress></div>');
     try {
-      site = await api('list');
-      home();
+      await sync();
     } catch (e) {
-      if (e.code === 'login') { await auth.signOut(); loginPage(e.message); return; }
+      if (e.code === 'login') { forget(); dirty = false; await auth.signOut(); loginPage(e.message); return; }
+      if (site && e.code !== 'denied') { tell('連不上網路，現在看到的是上次的內容。', true); return; }
       if (e.code === 'denied') {
+        forget(); dirty = false; draft = null;
         show(`<div class="pad"><h1>這個帳號還不能用</h1><p>${esc(e.message)}。</p><p>請管理試算表的人，把這個信箱加到「管理員」那一頁。</p><button type="button" class="btn line" data-do="logout">換一個帳號</button></div>`);
         return;
       }
@@ -100,9 +114,50 @@
     }
   }
 
+  async function sync() {
+    const first = !site;
+    const before = JSON.stringify(site && site.events);
+    const next = await api('list');
+    // 縮圖拿過的就留著，不用再拿一次
+    const thumbs = new Map(site ? site.events.flatMap((e) => e.photos).filter((p) => p.thumb).map((p) => [p.id, p.thumb]) : []);
+    next.events.forEach((e) => e.photos.forEach((p) => { if (thumbs.has(p.id)) p.thumb = thumbs.get(p.id); }));
+    site = next;
+    remember();
+    if (first) { home(); return; }
+    if (JSON.stringify(site.events) === before || document.querySelector('dialog[open]')) return;
+    if (at === 'home') home(true);
+    else if (at === 'list') { const y = window.scrollY, q = $('#find') && $('#find').value; if ($('#rows') && !q) { list(true); window.scrollTo(0, y); } }
+    else if (at === 'edit' && draft && !dirty) { const e = site.events.find((x) => x.id === draft.id); if (e && e.rev !== draft.rev) edit(e.id); }
+  }
+
+  const tell = (text, bad = false) => { net.hidden = !text; net.textContent = text; net.className = bad ? 'bad' : ''; };
+
+  // 存好以後在背後更新網站，不用等；就算關掉這一頁，協會那邊也會做完
+  let updating = Promise.resolve(), waitingFor = 0;
+  function update(done) {
+    waitingFor += 1;
+    tell('存好了，正在更新網站，大約十幾秒。');
+    updating = updating.then(async () => {
+      let problem = '', slow = false;
+      try {
+        for (let i = 0; ; i++) {
+          const s = await api('publish');
+          slow = s.busy || s.waiting;
+          if (!slow || i === 4) break;
+          await later(s.busy ? 4000 : 10000);
+        }
+        await sync().catch(() => {});
+      } catch (e) { problem = e.message; }
+      waitingFor -= 1;
+      if (!waitingFor) tell(problem ? `${problem} 不用重打，10 分鐘內會自動再試一次。` : slow ? '有些照片還在處理，10 分鐘內會自動出現在網站上。' : '網站更新好了。', !!problem);
+      if (!waitingFor && !problem && !slow) setTimeout(() => { if (!waitingFor && net.textContent === '網站更新好了。') tell(''); }, 8000);
+      done(!problem);
+    });
+  }
+
   /* ---------- 首頁和清單 ---------- */
 
-  function home() {
+  function home(quiet) {
     at = 'home';
     draft = null; dirty = false;
     const waiting = site.events.filter((e) => e.waiting).length;
@@ -111,7 +166,7 @@ ${waiting ? `<button type="button" class="note" data-go="list">有 <b>${waiting}
 <button type="button" class="tile red" data-go="new"><b>新增一場活動</b>放照片、寫幾句話</button>
 <button type="button" class="tile" data-go="list"><b>改以前的活動</b>改字、換照片、拿下來</button>
 <button type="button" class="tile" data-go="fixed"><b>改上課和會費</b>時間、地點、費用</button>
-<p><a href="../index.html">看協會網站</a></p></div>`);
+<p><a href="../index.html">看協會網站</a></p></div>`, quiet);
   }
 
   const tag = (e) => (e.waiting ? '<span class="tag wait">等你看</span>' : e.open ? '<span class="tag on">網站上看得到</span>' : '<span class="tag">沒有公開</span>');
@@ -119,12 +174,12 @@ ${waiting ? `<button type="button" class="note" data-go="list">有 <b>${waiting}
   const trouble = (e) => (e.open && /還沒公開|沒有更新成功|照片/.test(e.status) ? `<span class="why">${esc(e.status.replace(/^已[^。]*。/, ''))}</span>` : '');
   const thumb = (p) => (p ? p.local || (p.src ? `../${p.src}` : p.thumb || '') : '');
 
-  function list() {
+  function list(quiet) {
     enter('list');
     draft = null; dirty = false;
     const order = [...site.events].sort((a, b) => (b.waiting - a.waiting) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     show(`${back()}<div class="pad"><h1>改以前的活動</h1><p class="find"><label for="find">找活動</label><input id="find" type="text" autocomplete="off" placeholder="打幾個字，例如：宜蘭"></p>
-<div id="rows">${order.map((e) => `<button type="button" class="row" data-edit="${esc(e.id)}" data-text="${esc(`${e.title} ${e.place} ${e.type} ${e.date}`)}"><span class="pic">${e.photos.length ? `<img data-pic="${esc(e.photos[0].id)}" src="${esc(thumb(e.photos[0]))}" alt="" loading="lazy">` : ''}</span><span><b>${esc(e.title)}</b><small>${sayDate(e.date)}</small>${tag(e)}${trouble(e)}</span></button>`).join('')}</div><p id="none" hidden>找不到。換幾個字再試試看。</p></div>`);
+<div id="rows">${order.map((e) => `<button type="button" class="row" data-edit="${esc(e.id)}" data-text="${esc(`${e.title} ${e.place} ${e.type} ${e.date}`)}"><span class="pic">${e.photos.length ? `<img data-pic="${esc(e.photos[0].id)}" src="${esc(thumb(e.photos[0]))}" alt="" loading="lazy">` : ''}</span><span><b>${esc(e.title)}</b><small>${sayDate(e.date)}</small>${tag(e)}${trouble(e)}</span></button>`).join('')}</div><p id="none" hidden>找不到。換幾個字再試試看。</p></div>`, quiet);
     $('#find').addEventListener('input', (ev) => {
       const words = ev.target.value.trim().split(/\s+/);
       let n = 0;
@@ -177,20 +232,20 @@ ${waiting ? `<button type="button" class="note" data-go="list">有 <b>${waiting}
 
   /* ---------- 照片 ---------- */
 
-  // 縮到 2400 以內再傳。重畫一次以後，拍攝地點等資訊就不在了
+  // 縮到 2000 以內再傳。重畫一次以後，拍攝地點等資訊就不在了
   async function shrink(file) {
     const url = URL.createObjectURL(file);
     try {
       const im = new Image();
       im.src = url;
       await im.decode();
-      const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+      const k = Math.min(1, 2000 / Math.max(im.naturalWidth, im.naturalHeight));
       const c = document.createElement('canvas');
       c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
       const g = c.getContext('2d');
       g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
       g.drawImage(im, 0, 0, c.width, c.height);
-      return c.toDataURL('image/jpeg', 0.88);
+      return c.toDataURL('image/jpeg', 0.85);
     } finally { URL.revokeObjectURL(url); }
   }
 
@@ -302,7 +357,11 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
     const values = {};
     app.querySelectorAll('[data-fixed]').forEach((el) => { const f = site.fixed[el.dataset.fixed]; if (el.value.trim() !== f.value.trim()) values[f.label] = el.value; });
     if (!Object.keys(values).length) { failed('沒有改到東西。'); return; }
-    await send(() => api('fixed', { values }), true, '');
+    await send(async () => {
+      await api('fixed', { values });
+      site.fixed.forEach((f) => { if (f.label in values) f.value = values[f.label].trim(); });
+      return {};
+    }, true);
   }
 
   /* ---------- 存檔和更新網站 ---------- */
@@ -324,10 +383,9 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
     }, open || !!(old && old.open), open);
   }
 
-  // work 存檔 → 需要的話更新網站 → 說結果。存檔失敗就回到原本的畫面，打的字都還在
-  async function send(work, site_, open) {
-    const buttons = [...app.querySelectorAll('button,input,textarea,select')];
-    const on = buttons.filter((b) => !b.disabled);
+  // work 存檔（幾秒鐘）→ 說存好了 → 需要的話在背後更新網站。存檔失敗就回到原本的畫面，打的字都還在
+  async function send(work, publish, open) {
+    const on = [...app.querySelectorAll('button,input,textarea,select')].filter((b) => !b.disabled);
     const wait = document.createElement('dialog');
     wait.innerHTML = '<h2>正在儲存</h2><p>請不要關掉這一頁。</p><progress class="busy"></progress>';
     wait.addEventListener('cancel', (e) => e.preventDefault());
@@ -344,26 +402,26 @@ ${e.waiting ? '' : `<label class="switch"><input type="checkbox" role="switch" d
       return;
     }
     dirty = false;
-    let problem = '', slow = false;
-    if (site_) {
-      wait.querySelector('h2').textContent = '存好了，正在更新網站';
-      wait.querySelector('p').textContent = '大約一分鐘，請不要關掉這一頁。';
-      try {
-        for (let i = 0; ; i++) {
-          const s = await api('publish');
-          slow = s.busy || s.waiting;
-          if (!slow || i === 4) break;
-          await later(s.busy ? 6000 : 12000);
-        }
-      } catch (e) { problem = e.message; }
+    if (saved.event) {
+      // 剛傳的照片，這支手機上已經有圖，先拿來用
+      const local = new Map((draft ? draft.photos : []).map((p) => [p.id, p.local || p.thumb]));
+      saved.event.photos.forEach((p) => { if (!p.src && local.get(p.id)) p.thumb = local.get(p.id); });
+      site.events = [saved.event, ...site.events.filter((x) => x.id !== saved.id)];
     }
-    try { site = await api('list'); } catch (e) { /* 下次回首頁再拿 */ }
+    remember();
     close();
-    at = 'list';
-    const e = saved.id && site.events.find((x) => x.id === saved.id);
-    show(`<div class="pad"><h1>${problem ? '存好了，但是網站還沒更新' : site_ ? '好了！網站更新了' : '存好了'}</h1>
-${problem ? `<p class="err">${esc(problem)}</p><p>不用重打。過 10 分鐘會自動再試一次。</p>` : slow ? '<p>有些照片還在處理，10 分鐘內會自動出現。</p>' : open === false ? `<p>${site_ ? '這場活動已經從網站拿下來了。' : '還沒有放上網站。之後到「改以前的活動」找得到。'}</p>` : e && trouble(e) ? `<p class="err">${esc(e.status.replace(/^已[^。]*。/, ''))}</p>` : '<p>網站上如果還是舊的，等幾分鐘再打開就會變。</p>'}
-${open && !problem ? `<a class="btn" href="../events/${esc(saved.id)}/index.html">看這一場</a>` : ''}<button type="button" class="btn line" data-go="home">回首頁</button></div>`);
+    draft = null; at = 'list';
+    const say = !publish ? '<p>還沒有放上網站。之後到「改以前的活動」找得到。</p>' : open === false ? '<p>這場活動正在從網站拿下來，大約十幾秒。</p>' : '<p>網站正在更新，大約十幾秒。不用等，可以先做別的事。</p>';
+    show(`<div class="pad"><h1>存好了！</h1><div id="after">${say}</div>${open ? `<a class="btn" id="see" href="../events/${esc(saved.id)}/index.html" hidden>看這一場</a>` : ''}<button type="button" class="btn line" data-go="home">回首頁</button></div>`);
+    if (!publish) return;
+    const after = $('#after'), see = $('#see');
+    update((good) => {
+      if (!after.isConnected) return;
+      after.innerHTML = good ? `<p>${open === false ? '已經從網站拿下來了。' : '網站更新好了。看到的如果還是舊的，等幾分鐘再打開就會變。'}</p>` : '<p>網站還沒有更新，請看上面的說明。</p>';
+      if (see) see.hidden = !good;
+      const e = saved.id && site.events.find((x) => x.id === saved.id);
+      if (good && e && trouble(e)) after.innerHTML = `<p class="err">${esc(e.status.replace(/^已[^。]*。/, ''))}</p>`;
+    });
   }
 
   /* ---------- 按鈕 ---------- */
@@ -414,16 +472,23 @@ ${open && !problem ? `<a class="btn" href="../events/${esc(saved.id)}/index.html
   });
   window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 
-  if (!window.firebase || !apiKey || !API) {
-    show('<div class="pad"><h1>打不開</h1><p>請重新整理這一頁。還是不行的話，可以直接改協會的試算表。</p></div>');
-    return;
-  }
-  firebase.initializeApp({ apiKey, authDomain });
-  auth = firebase.auth();
-  auth.useDeviceLanguage();
-  let first = true;
-  auth.onAuthStateChanged((user) => {
-    if (!user) { site = null; dirty = false; loginPage(); } else if (first || !site) open();
-    first = false;
+  // 這支手機登入過，就先把畫面畫出來，登入元件在後面慢慢載入
+  site = recall();
+  if (site && !(Array.isArray(site.events) && site.fixed && site.types)) site = null;
+  if (site) { logoutButton(); home(); }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    if (!window.firebase || !apiKey || !API) {
+      if (site) tell('連不上網路，現在看到的是上次的內容。', true);
+      else show('<div class="pad"><h1>打不開</h1><p>請重新整理這一頁。還是不行的話，可以直接改協會的試算表。</p></div>');
+      return;
+    }
+    firebase.initializeApp({ apiKey, authDomain });
+    auth = firebase.auth();
+    auth.useDeviceLanguage();
+    auth.onAuthStateChanged((user) => {
+      ready();
+      if (user) open(); else { forget(); draft = null; dirty = false; tell(''); loginPage(); }
+    });
   });
 })();

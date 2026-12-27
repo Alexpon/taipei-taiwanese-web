@@ -31,8 +31,20 @@ function showDate(d) {
 
 const byNewest = (a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1);
 
-function img(root, p, { alt, large = false, lazy = true } = {}) {
-  return `<img src="${root}${esc(large ? p.large : p.small)}" width="${p.w}" height="${p.h}" alt="${esc(alt || p.caption)}"${lazy ? ' loading="lazy"' : ''}>`;
+// 中文字型整套很大，只跟 Google 要這一頁用到的字（site.js 裡「看大圖」的按鈕也算）
+const FONT = 'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..900&display=swap';
+function fontLink(html) {
+  const text = html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, (_, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"' }[k]));
+  const alts = (html.match(/ alt="[^"]*"/g) || []).join('');
+  const chars = [...new Set(`${text}${alts}上一張下關閉第（）／0123456789`)].filter((c) => c > ' ').sort();
+  return chars.length > 1200 ? FONT : `${FONT}&text=${encodeURIComponent(chars.join(''))}`; // 字太多網址會太長
+}
+
+// small 最長邊是 760。給了 sizes 就讓瀏覽器自己挑大小
+const srcset = (root, p, sizes) => (sizes ? ` srcset="${root}${esc(p.small)} ${Math.round(p.w * Math.min(1, 760 / Math.max(p.w, p.h)))}w, ${root}${esc(p.large)} ${p.w}w" sizes="${sizes}"` : '');
+
+function img(root, p, { alt, large = false, lazy = true, sizes = '' } = {}) {
+  return `<img src="${root}${esc(large ? p.large : p.small)}" width="${p.w}" height="${p.h}" alt="${esc(alt || p.caption)}"${srcset(root, p, sizes)}${lazy ? ' loading="lazy"' : ' fetchpriority="high"'}>`;
 }
 
 function page({ path, title, description, current, body, settings, ogPhoto, root }) {
@@ -41,6 +53,7 @@ function page({ path, title, description, current, body, settings, ogPhoto, root
   const base = settings.siteUrl ? settings.siteUrl.replace(/\/?$/, '/') : '';
   const nav = NAV.map(([href, label]) =>
     `<a href="${root}${href}index.html"${href === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  const main = body(root);
   return `<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -56,7 +69,8 @@ ${base ? `<meta property="og:url" content="${esc(base + path.replace(/index\.htm
 <meta property="og:image" content="${esc(base + (ogPhoto || settings.heroPhoto).large)}">
 ` : ''}<link rel="icon" href="${root}assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="${esc(fontLink(`${main}${nav}${NAME}跳到主要內容2003 年成立，推廣台灣語文的非營利團體Facebook 社團`))}">
 <link rel="stylesheet" href="${root}assets/style.css">
 </head>
 <body>
@@ -64,7 +78,7 @@ ${base ? `<meta property="og:url" content="${esc(base + path.replace(/index\.htm
 <header class="bar"><div class="wrap"><a class="brand" href="${root}index.html"><img src="${root}assets/emblem.png" width="60" height="60" alt=""><b>${NAME}</b></a>
 <nav aria-label="主選單">${nav}</nav></div></header>
 <main id="main">
-${body(root)}
+${main}
 </main>
 <footer><div class="wrap"><p><b>${NAME}</b>2003 年成立，推廣台灣語文的非營利團體</p><a href="${esc(settings.facebook)}">Facebook 社團</a></div></footer>
 <script src="${root}assets/site.js" defer></script>
@@ -108,7 +122,7 @@ function homePage(c, events) {
 <section class="s wrap"><h2>最近活動</h2><ul class="cards">${events.slice(0, 3).map((e) => card(root, e)).join('')}</ul><p class="more"><a href="${root}events/index.html">看全部活動</a></p></section>
 <section class="s wrap"><h2>上課和讀冊會</h2>${meetings(root, s)}<p class="more"><a href="${root}classes/index.html">看上課地點和內容</a></p></section>
 ${trips.length ? `<section class="s wrap"><h2>出遊照片</h2><ul class="trip n${trips.length}">${trips.map((e) =>
-    `<li><a href="${root}events/${esc(e.id)}/index.html">${img(root, e.photos[0], { large: true, alt: e.photos[0].caption || e.title })}<span>${esc(e.date.slice(0, 4))} ${esc(e.title)}</span></a></li>`).join('')}</ul></section>` : ''}
+    `<li><a href="${root}events/${esc(e.id)}/index.html">${img(root, e.photos[0], { large: true, sizes: '(max-width:820px) 250px, 740px', alt: e.photos[0].caption || e.title })}<span>${esc(e.date.slice(0, 4))} ${esc(e.title)}</span></a></li>`).join('')}</ul></section>` : ''}
 ${joinBand(root, s)}`;
 }
 

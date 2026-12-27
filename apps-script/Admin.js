@@ -42,18 +42,20 @@ function checkAdmin(token) {
 // 用來發現「我打開以後，別人也改了」
 const revision = (r) => hex(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.newBlob(JSON.stringify(COL.slice(0, 8).map((c) => r[c]))).getBytes())).slice(0, 16);
 
+function adminEvent(r, log) {
+  const captions = String(r.照片說明 || '').split('\n');
+  return {
+    id: String(r.代號), rev: revision(r), open: r.公開 === true, waiting: r.公開 !== true && r.狀態 === WAITING, status: String(r.狀態),
+    type: matchType(r.種類), title: String(r.活動名稱), date: toDate(r.日期), place: String(r.地點), text: String(r.說明),
+    photos: photoIds(r.照片).map((id, i) => ({ id, caption: (captions[i] || '').trim(), src: log[id] ? photoPath(log[id].small) : '' })),
+  };
+}
+
 function adminList() {
   const ss = SpreadsheetApp.getActive();
   const log = readLog();
   const given = Object.fromEntries(ss.getSheetByName(TAB.fixed).getDataRange().getValues().map(([k, v]) => [String(k).trim(), String(v)]));
-  const events = rowsOf(ss.getSheetByName(TAB.events)).filter((r) => String(r.活動名稱).trim() && r.代號).map((r) => {
-    const captions = String(r.照片說明 || '').split('\n');
-    return {
-      id: String(r.代號), rev: revision(r), open: r.公開 === true, waiting: r.公開 !== true && r.狀態 === WAITING, status: String(r.狀態),
-      type: matchType(r.種類), title: String(r.活動名稱), date: toDate(r.日期), place: String(r.地點), text: String(r.說明),
-      photos: photoIds(r.照片).map((id, i) => ({ id, caption: (captions[i] || '').trim(), src: log[id] ? photoPath(log[id].small) : '' })),
-    };
-  });
+  const events = rowsOf(ss.getSheetByName(TAB.events)).filter((r) => String(r.活動名稱).trim() && r.代號).map((r) => adminEvent(r, log));
   return { events, types: TYPES.map((t) => t.name), fixed: FIXED.map(([label]) => ({ label, value: given[label] || '', optional: MAY_BE_EMPTY.includes(FIXED.find(([l]) => l === label)[1]) })) };
 }
 
@@ -135,7 +137,7 @@ function adminSave({ event: ev }) {
     ]]);
     rowStyle(sheet, row, !open && wait);
     if (open || (old && old.公開 === true)) PropertiesService.getScriptProperties().setProperty('dirty', '1');
-    return { id };
+    return { id, event: adminEvent(rowsOf(sheet).find((r) => String(r.代號) === id), readLog()) };
   } finally {
     lock.releaseLock();
   }

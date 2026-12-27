@@ -51,7 +51,7 @@ const views = Object.entries(pages).filter(([p]) => p !== '404.html').map(([p, h
 // 首頁放最後，前面沒有任何一頁被點開時才顯示它
 const single = `<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>台北市台灣語協會</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..900&display=swap">
 <style>${fs.readFileSync(path.join(HERE, 'assets/style.css'), 'utf8')}
 .p{display:none}.p:target,#p-home{display:block}.p:target~#p-home{display:none}</style></head><body>
 ${[...views.slice(1), views[0]].join('\n')}
