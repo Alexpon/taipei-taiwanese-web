@@ -23,7 +23,7 @@ function jpeg(id, px) {
   return Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe1, app1), seg(0xc0, Buffer.from([8, h >> 8, h & 255, w >> 8, w & 255, 3])), seg(0xda, Buffer.from([1])), Buffer.from(`${id}@${px}`), Buffer.from([0xff, 0xd9])]);
 }
 
-function world(seedContent = content()) {
+function world(seedContent = content(), config = {}) {
   const { seed } = makeSeed(seedContent);
   const g = { sheets: [], props: {}, triggers: [], drive: {}, files: new Set(), versions: {}, channels: {}, fetched: [], fail: null, people: {}, asked: 0, cache: {} };
   seed.photos.forEach((name) => { g.drive[`drv${name.replace(/\W/g, '_')}`.padEnd(30, 'x')] = { name, mimeType: 'image/jpeg' }; });
@@ -150,7 +150,7 @@ function world(seedContent = content()) {
       formatDate: (d, _, f) => (f === 'yyyy-MM-dd' ? new Date(d.getTime() + 288e5).toISOString().slice(0, 10) : '1/2 03:04'),
     },
   });
-  vm.runInContext(Object.entries(bundle({ siteId: 'demo', apiKey: 'KEY', owner: 'owner@gmail.com' }, seed)).filter(([f]) => f.endsWith('.js')).map(([, s]) => s).join('\n'), ctx);
+  vm.runInContext(Object.entries(bundle({ siteId: 'demo', apiKey: 'KEY', owner: 'owner@gmail.com', ...config }, seed)).filter(([f]) => f.endsWith('.js')).map(([, s]) => s).join('\n'), ctx);
   g.run = (code) => vm.runInContext(code, ctx);
   g.call = (fn, e) => { ctx.__e = e; return g.run(`${fn}(__e)`); };
   g.tab = (n) => ss.getSheetByName(n);

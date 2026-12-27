@@ -61,7 +61,8 @@ function sheetChanged(e) {
 
 // 每 10 分鐘看一次有沒有沒做完的，或程式剛換新版
 function catchUp() {
-  const { dirty, waiting, build } = PropertiesService.getScriptProperties().getProperties();
+  const { dirty, waiting, build, live } = PropertiesService.getScriptProperties().getProperties();
+  if (LIVE && live !== 'yes') { goLive(); return; } // config.json 寫了 live，第一次輪到時正式公開
   if (dirty || waiting || build !== BUILD) requestPublish();
 }
 

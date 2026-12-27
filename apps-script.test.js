@@ -343,3 +343,16 @@ test('安全：網頁帶著防護設定，管理頁不能被別的網站包起�
   assert.ok(g.page('admin/index.html').includes('frame-src https://demo.firebaseapp.com'));
   for (const p of ['index.html', 'events/index.html']) assert.ok(!/<script>|\son\w+=/.test(g.page(p)), '沒有寫在網頁裡的程式');
 });
+
+test('設定寫了 live 才會自動正式公開，沒寫就只到預覽網址', () => {
+  const draft = world();
+  draft.run('catchUp()');
+  assert.ok(draft.channels.draft && !draft.channels.live);
+  const g = world(content(), { live: true });
+  g.run('catchUp()');
+  assert.ok(g.page('index.html', 'live').includes('https://demo.web.app/'));
+  assert.ok(!g.channels.live.config.headers.some((h) => 'X-Robots-Tag' in h.headers));
+  const n = Object.keys(g.versions).length;
+  g.run('catchUp()');
+  assert.equal(Object.keys(g.versions).length, n, '只公開一次');
+});

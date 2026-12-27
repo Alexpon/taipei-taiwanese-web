@@ -55,4 +55,4 @@ push 之後 10 分鐘內，網站會自動換成新版。
 5. 打開表單，手動加一題「活動照片」：檔案上傳、只收圖片、最多 10 個。Google 不讓程式加這種題目。
 6. 管理頁：Firebase Authentication 打開 Google 登入，授權網域加上預覽和正式網址；`clasp create-deployment` 後把網址寫進 `config.json`，再 push 和 `update-deployment` 一次。能登入的人由協會帳號在管理頁「誰可以管理」加入。
 7. 執行 `requestPublish`，先看預覽網址。
-8. 協會確認內容後，執行 `goLive`，才會更新正式網址。
+8. 協會確認內容後，在 `config.json` 加上 `"live": true` 再 push，10 分鐘內會正式公開（或在編輯器執行 `goLive`）。
