@@ -27,10 +27,12 @@ function makeSeed(content) {
 // render.js 最後一行是給 Node 用的 module.exports，在 Apps Script 會自動略過
 // 管理頁要連到哪裡。這些值本來就會出現在公開網頁上，不是密碼
 const adminConfig = ({ siteId, projectId = siteId, apiKey = '', adminApi = '' }) => `window.ADMIN = ${JSON.stringify({ apiKey, authDomain: `${projectId}.firebaseapp.com`, api: adminApi })};\n`;
+const adminPage = ({ siteId, projectId = siteId }) => read('admin/index.html').replace('AUTH_DOMAIN', `${projectId}.firebaseapp.com`);
 
 function bundle(config, seed) {
   const { siteId, projectId = siteId, apiKey = '', owner = '' } = config;
   const assets = Object.fromEntries(['assets', 'admin'].flatMap((d) => fs.readdirSync(path.join(__dirname, d)).map((f) => [`${d}/${f}`, fs.readFileSync(path.join(__dirname, d, f)).toString('base64')])));
+  assets['admin/index.html'] = Buffer.from(adminPage(config)).toString('base64');
   assets['admin/config.js'] = Buffer.from(adminConfig(config)).toString('base64');
   const out = { 'render.js': read('render.js') };
   for (const f of fs.readdirSync(SRC)) if (/\.js(on)?$/.test(f)) out[f] = read(`apps-script/${f}`);
@@ -40,7 +42,7 @@ function bundle(config, seed) {
   return out;
 }
 
-module.exports = { makeSeed, bundle, adminConfig };
+module.exports = { makeSeed, bundle, adminConfig, adminPage };
 
 if (require.main === module) {
   const config = JSON.parse(read('config.json'));

@@ -25,7 +25,7 @@ function jpeg(id, px) {
 
 function world(seedContent = content()) {
   const { seed } = makeSeed(seedContent);
-  const g = { sheets: [], props: {}, triggers: [], drive: {}, files: new Set(), versions: {}, channels: {}, fetched: [], fail: null, people: {} };
+  const g = { sheets: [], props: {}, triggers: [], drive: {}, files: new Set(), versions: {}, channels: {}, fetched: [], fail: null, people: {}, asked: 0, cache: {} };
   seed.photos.forEach((name) => { g.drive[`drv${name.replace(/\W/g, '_')}`.padEnd(30, 'x')] = { name, mimeType: 'image/jpeg' }; });
 
   const range = (sheet, r, c, nr = 1, nc = 1) => {
@@ -70,8 +70,10 @@ function world(seedContent = content()) {
     const u = new URL(url);
     const body = o.contentType === 'application/json' ? JSON.parse(o.payload) : null;
     if (g.fail && g.fail(url, o)) return reply(500, '壞了');
-    if (u.host === 'identitytoolkit.googleapis.com') { // 假登入：token 就是信箱
-      const who = g.people[body.idToken];
+    if (u.host === 'identitytoolkit.googleapis.com') { // 假登入：簽名是 ok 才算真的
+      g.asked += 1;
+      const [, mid, sig] = body.idToken.split('.');
+      const who = sig === 'ok' && g.people[JSON.parse(Buffer.from(mid, 'base64url')).email];
       return who ? reply(200, { users: [who] }) : reply(400, {});
     }
     if (u.host === 'www.googleapis.com' && o.method === 'post') {
@@ -136,14 +138,15 @@ function world(seedContent = content()) {
     FormApp: { create: () => form, openByUrl: () => form, DestinationType: { SPREADSHEET: 1 } },
     ScriptApp: { getOAuthToken: () => 'T', getProjectTriggers: () => g.triggers.map((f) => ({ getHandlerFunction: () => f })), newTrigger: trigger },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => g.props[k] ?? null, setProperty: (k, v) => { g.props[k] = v; }, deleteProperty: (k) => { delete g.props[k]; }, getProperties: () => ({ ...g.props }) }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => g.cache[k] ?? null, put: (k, v) => { g.cache[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => !g.locked, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: (t) => ({ setMimeType: () => ({ text: t }) }), MimeType: { JSON: 1 } },
     UrlFetchApp: { fetch, fetchAll: (l) => l.map((r) => fetch(r.url, r)) },
     Utilities: {
-      newBlob: (d) => ({ getBytes: () => (typeof d === 'string' ? [...new Int8Array(Buffer.from(d))] : d) }),
+      newBlob: (d) => ({ getDataAsString: () => Buffer.from(Int8Array.from(d)).toString(), getBytes: () => (typeof d === 'string' ? [...new Int8Array(Buffer.from(d))] : d) }),
       gzip: (b) => ({ getBytes: () => [...new Int8Array(zlib.gzipSync(Buffer.from(Int8Array.from(b.getBytes()))))] }),
       computeDigest: (_, b) => [...new Int8Array(crypto.createHash('sha256').update(Buffer.from(Int8Array.from(b))).digest())],
-      DigestAlgorithm: { SHA_256: 1 }, base64Decode: (s) => [...new Int8Array(Buffer.from(s, 'base64'))], base64Encode: (b) => Buffer.from(Int8Array.from(b)).toString('base64'), getUuid: () => crypto.randomUUID(),
+      DigestAlgorithm: { SHA_256: 1 }, base64Decode: (s) => [...new Int8Array(Buffer.from(s, 'base64'))], base64DecodeWebSafe: (s) => { assert.equal(s.length % 4, 0); return [...new Int8Array(Buffer.from(s, 'base64url'))]; }, base64Encode: (b) => Buffer.from(Int8Array.from(b)).toString('base64'), getUuid: () => crypto.randomUUID(),
       formatDate: (d, _, f) => (f === 'yyyy-MM-dd' ? new Date(d.getTime() + 288e5).toISOString().slice(0, 10) : '1/2 03:04'),
     },
   });
@@ -166,7 +169,8 @@ function world(seedContent = content()) {
   g.addPhoto = (key, extra = {}) => { const id = `new-${key}`.padEnd(30, 'z'); g.drive[id] = { name: key, mimeType: 'image/jpeg', ...extra }; return id; };
   // 管理頁：as 是登入的信箱
   g.person = (email, extra = {}) => { g.people[email] = { email, emailVerified: true, ...extra }; return email; };
-  g.admin = (as, action, more = {}) => JSON.parse(g.call('doPost', { postData: { contents: JSON.stringify({ token: as, action, ...more }) } }).text);
+  g.token = (email, more = {}, sig = 'ok') => `h.${Buffer.from(JSON.stringify({ aud: 'demo', exp: Date.now() / 1000 + 3600, email, firebase: { sign_in_provider: 'google.com' }, ...more })).toString('base64url')}.${sig}`;
+  g.admin = (as, action, more = {}) => JSON.parse(g.call('doPost', { postData: { contents: JSON.stringify({ ...more, token: /@/.test(as) ? g.token(as) : as, action }) } }).text);
   g.person('owner@gmail.com');
   g.run('setup()');
   return g;

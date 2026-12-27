@@ -28,14 +28,34 @@ function sameMail(v) {
   return /^(gmail|googlemail)\.com$/.test(host) ? `${name.split('+')[0].replace(/\./g, '')}@gmail.com` : `${name}@${host}`;
 }
 
+// 先看登入憑證的內容像不像樣：是不是這個專案的、用 Google 登入的、還沒過期。真假由 Google 確認
+function readToken(token) {
+  if (typeof token !== 'string' || token.length > 5000) return null;
+  const part = token.split('.');
+  if (part.length !== 3) return null;
+  try {
+    const c = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(part[1] + '='.repeat((4 - (part[1].length % 4)) % 4))).getDataAsString());
+    const good = c.aud === PROJECT_ID && c.exp * 1000 > Date.now() && typeof c.email === 'string' && c.firebase && c.firebase.sign_in_provider === 'google.com';
+    return good ? c : null;
+  } catch (err) { return null; }
+}
+
 function checkAdmin(token) {
-  if (!token || typeof token !== 'string') stop('請先登入', 'login');
+  const claim = readToken(token);
+  if (!claim) stop('請重新登入', 'login');
+  const sheet = SpreadsheetApp.getActive().getSheetByName(TAB.admins);
+  const list = [OWNER, ...(sheet ? sheet.getDataRange().getValues().slice(1).map((row) => row[0]) : [])].map(sameMail).filter(Boolean);
+  // 這時還沒驗證真假。不在名單上的人一直試，10 分鐘內只幫他問 Google 60 次，免得把每天的連線額度用光
+  if (!list.includes(sameMail(claim.email))) {
+    const cache = CacheService.getScriptCache();
+    const tries = Number(cache.get('strangers')) || 0;
+    if (tries >= 60) stop('現在太多人在試，請過 10 分鐘再來');
+    cache.put('strangers', String(tries + 1), 600);
+  }
   const r = UrlFetchApp.fetch(`${IDENTITY}?key=${API_KEY}`, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
   if (r.getResponseCode() >= 500) stop('Google 暫時沒有回應，請等一下再試');
   const user = r.getResponseCode() === 200 && (JSON.parse(r.getContentText()).users || [])[0];
-  if (!user || !user.email || user.emailVerified !== true || user.disabled) stop('請重新登入', 'login');
-  const sheet = SpreadsheetApp.getActive().getSheetByName(TAB.admins);
-  const list = [OWNER, ...(sheet ? sheet.getDataRange().getValues().slice(1).map((row) => row[0]) : [])].map(sameMail).filter(Boolean);
+  if (!user || !user.email || user.email !== claim.email || user.emailVerified !== true || user.disabled) stop('請重新登入', 'login');
   if (!list.includes(sameMail(user.email))) stop(`${user.email} 不在管理員名單上`, 'denied');
   return { owner: sameMail(user.email) === sameMail(OWNER) };
 }

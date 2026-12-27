@@ -31,6 +31,9 @@ function showDate(d) {
 
 const byNewest = (a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1);
 
+// 網頁只能載入自己的程式和照片，就算有人在活動裡塞程式碼也跑不起來
+const SAFE = "default-src 'none'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'";
+
 // 中文字型整套很大，只跟 Google 要這一頁用到的字（site.js 裡「看大圖」的按鈕也算）
 const FONT = 'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..900&display=swap';
 function fontLink(html) {
@@ -58,6 +61,7 @@ function page({ path, title, description, current, body, settings, ogPhoto, root
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${SAFE}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(full)}</title>
 <meta name="description" content="${esc(description)}">

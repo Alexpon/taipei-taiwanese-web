@@ -314,3 +314,32 @@ test('程式換新版以後，不用人按，網站會自己更新一次', () =>
   assert.equal(Object.keys(g.versions).length, 2);
   assert.ok(!g.channels.live, '還是只有預覽網址');
 });
+
+test('安全：假造、過期、別的專案、不是用 Google 登入的憑證都沒用', () => {
+  const g = world();
+  const me = 'owner@gmail.com';
+  assert.ok(g.admin(g.token(me), 'list').ok);
+  const asked = g.asked;
+  for (const more of [{ aud: 'other' }, { exp: Date.now() / 1000 - 5 }, { firebase: { sign_in_provider: 'password' } }, { firebase: null }, { email: null }]) assert.equal(g.admin(g.token(me, more), 'list').code, 'login', JSON.stringify(more));
+  for (const junk of ['', 'a.b.c', 'x'.repeat(9000), 'h.e30.ok']) assert.equal(g.admin(junk, 'list').code, 'login');
+  assert.equal(g.asked, asked, '一看就不對的不用問 Google');
+  assert.equal(g.admin(g.token(me, {}, 'forged'), 'list').code, 'login', '冒用協會信箱但簽名是假的');
+});
+
+test('安全：外人一直試，不會用光額度，幹部還是進得去', () => {
+  const g = world();
+  const asked = g.asked;
+  for (let i = 0; i < 200; i++) g.admin(g.token(`bot${i}@example.com`, {}, 'forged'), 'list');
+  assert.ok(g.asked - asked <= 60);
+  assert.ok(g.admin('owner@gmail.com', 'list').ok);
+});
+
+test('安全：網頁帶著防護設定，管理頁不能被別的網站包起來', () => {
+  const g = world();
+  g.run('requestPublish()');
+  const { headers } = g.channels.draft.config;
+  assert.equal(headers.find((h) => h.glob === '/admin/**').headers['X-Frame-Options'], 'DENY');
+  for (const p of Object.keys(g.channels.draft.files).filter((f) => f.endsWith('.html'))) assert.ok(/Content-Security-Policy" content="default-src 'none'; script-src 'self'/.test(g.page(p.slice(1))), p);
+  assert.ok(g.page('admin/index.html').includes('frame-src https://demo.firebaseapp.com'));
+  for (const p of ['index.html', 'events/index.html']) assert.ok(!/<script>|\son\w+=/.test(g.page(p)), '沒有寫在網頁裡的程式');
+});

@@ -122,6 +122,9 @@ function draftUrl() {
 function openVersion(live) {
   const headers = [
     { glob: '**', headers: { 'Cache-Control': 'max-age=300', ...(live ? {} : { 'X-Robots-Tag': 'noindex' }) } },
+    { glob: '**', headers: { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' } },
+    // 別的網站不能把管理頁包在裡面騙人按
+    { glob: '/admin/**', headers: { 'Cache-Control': 'no-cache', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" } },
     { glob: '/photos/**', headers: { 'Cache-Control': 'max-age=604800' } },
   ];
   return hosting('post', `sites/${SITE_ID}/versions`, { config: { headers } }).name;

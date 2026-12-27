@@ -4,7 +4,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { renderSite } = require('./render.js');
 const { loadContent, CACHE } = require('./content.js');
-const { adminConfig } = require('./build-apps-script.js');
+const { adminConfig, adminPage } = require('./build-apps-script.js');
 
 const HERE = __dirname;
 const DIST = path.join(HERE, 'dist');
@@ -17,8 +17,10 @@ const used = [content.settings.heroPhoto, ...content.events.flatMap((e) => e.pho
 fs.rmSync(DIST, { recursive: true, force: true });
 for (const [p, html] of Object.entries(pages)) write(path.join(DIST, p), html);
 for (const d of ['assets', 'admin']) fs.cpSync(path.join(HERE, d), path.join(DIST, d), { recursive: true });
-const config = path.join(HERE, 'config.json');
-write(path.join(DIST, 'admin/config.js'), adminConfig(fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) : { siteId: 'demo' }));
+const file = path.join(HERE, 'config.json');
+const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { siteId: 'demo' };
+write(path.join(DIST, 'admin/config.js'), adminConfig(config));
+write(path.join(DIST, 'admin/index.html'), adminPage(config));
 for (const p of used) for (const f of [p.large, p.small]) write(path.join(DIST, f), fs.readFileSync(path.join(CACHE, f.replace(/^photos\//, ''))));
 
 // 單檔預覽：所有頁面和照片包成一個 HTML。換頁只靠 CSS 的 :target，
