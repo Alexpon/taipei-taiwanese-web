@@ -206,9 +206,11 @@ function renderSite(content) {
   const base = s.siteUrl ? s.siteUrl.replace(/\/?$/, '/') : '';
   // 給搜尋引擎看的協會資料，畫面上看不到
   const about = { '@context': 'https://schema.org', '@type': 'Organization', name: NAME, alternateName: '台北市台語協會', url: base, logo: `${base}assets/emblem.png`, foundingDate: '2003', sameAs: [s.facebook] };
+  // Google 驗證有兩種給法：一段碼放在首頁，或一個 googleXXXX.html 檔
+  const verifyFile = /^google[0-9a-f]+\.html$/.test(s.googleVerify || '');
   const add = (path, o) => { out[path] = page({ path, settings: s, ...o }); };
 
-  add('index.html', { title: '', current: '', head: base ? `${s.googleVerify ? `<meta name="google-site-verification" content="${esc(s.googleVerify)}">\n` : ''}<script type="application/ld+json">${JSON.stringify(about).replace(/</g, '\\u003c')}</script>\n` : '', description: '咱來講台語、讀台文，有閒就相約來去踏青。看協會的活動、台語班、讀冊會和出遊照片。', body: homePage(content, events) });
+  add('index.html', { title: '', current: '', head: base ? `${s.googleVerify && !verifyFile ? `<meta name="google-site-verification" content="${esc(s.googleVerify)}">\n` : ''}<script type="application/ld+json">${JSON.stringify(about).replace(/</g, '\\u003c')}</script>\n` : '', description: '咱來講台語、讀台文，有閒就相約來去踏青。看協會的活動、台語班、讀冊會和出遊照片。', body: homePage(content, events) });
   add('events/index.html', { title: '活動', current: 'events/', description: '協會的出遊、讀冊會、台語班和其他活動。', body: listPage(events) });
   TYPES.forEach((t) => add(`events/${t.slug}/index.html`, { title: `活動：${t.name}`, current: 'events/', description: `協會的活動：${t.name}`, body: listPage(events, t) }));
   events.forEach((e, i) => add(`events/${e.id}/index.html`, {
@@ -224,6 +226,7 @@ function renderSite(content) {
   if (base) {
     const pages = Object.keys(out).filter((p) => p !== '404.html').map((p) => `<url><loc>${esc(encodeURI(base + p.replace(/index\.html$/, '')))}</loc></url>`);
     out['sitemap.xml'] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.join('\n')}\n</urlset>\n`;
+    if (verifyFile) out[s.googleVerify] = `google-site-verification: ${s.googleVerify}`;
     out['robots.txt'] = `User-agent: *\nAllow: /\n\nSitemap: ${base}sitemap.xml\n`;
   }
   return out;

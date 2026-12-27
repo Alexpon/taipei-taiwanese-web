@@ -362,6 +362,10 @@ test('Google 驗證碼有寫才放在首頁', () => {
   g.run('requestPublish()');
   assert.ok(g.page('index.html').includes('<meta name="google-site-verification" content="abc-123">'));
   assert.ok(g.page('sitemap.xml').includes('/events/20261226-a/') && g.page('robots.txt').includes('sitemap.xml'));
+  const f = world(content(), { googleVerify: 'google12ab.html' });
+  f.run('requestPublish()');
+  assert.equal(f.page('google12ab.html'), 'google-site-verification: google12ab.html');
+  assert.ok(!f.page('sitemap.xml').includes('google12ab') && !f.page('index.html').includes('google12ab'));
   const none = world();
   none.run('requestPublish()');
   assert.ok(!none.page('index.html').includes('google-site-verification'));
