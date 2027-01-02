@@ -71,7 +71,8 @@ function page({ path, title, description, current, body, settings, ogPhoto, root
 <meta property="og:description" content="${esc(description)}">
 ${base ? `<meta property="og:url" content="${esc(base + path.replace(/index\.html$/, ''))}">
 <meta property="og:image" content="${esc(base + (ogPhoto || settings.heroPhoto).large)}">
-` : ''}${base && path !== '404.html' ? `<link rel="canonical" href="${esc(base + path.replace(/index\.html$/, ''))}">\n` : ''}${head}<link rel="icon" href="${root}assets/favicon.png">
+` : ''}${base && path !== '404.html' ? `<link rel="canonical" href="${esc(base + path.replace(/index\.html$/, ''))}">\n` : ''}${head}<link rel="icon" type="image/png" sizes="96x96" href="${root}assets/favicon.png">
+<link rel="apple-touch-icon" href="${root}assets/touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${esc(fontLink(`${main}${nav}${NAME}跳到主要內容2003 年成立，推廣台灣語文的非營利團體Facebook 社團`))}">
@@ -205,7 +206,10 @@ function renderSite(content) {
   const out = {};
   const base = s.siteUrl ? s.siteUrl.replace(/\/?$/, '/') : '';
   // 給搜尋引擎看的協會資料，畫面上看不到
-  const about = { '@context': 'https://schema.org', '@type': 'Organization', name: NAME, alternateName: '台北市台語協會', url: base, logo: `${base}assets/emblem.png`, foundingDate: '2003', sameAs: [s.facebook] };
+  // WebSite 的名稱是 Google 搜尋結果上顯示的網站名稱
+  const site = { '@type': 'WebSite', name: NAME, alternateName: '台北市台語協會', url: base };
+  const org = { '@type': 'Organization', name: NAME, alternateName: '台北市台語協會', url: base, logo: `${base}assets/emblem.png`, foundingDate: '2003', sameAs: [s.facebook] };
+  const about = { '@context': 'https://schema.org', '@graph': [site, org] };
   // Google 驗證有兩種給法：一段碼放在首頁，或一個 googleXXXX.html 檔
   const verifyFile = /^google[0-9a-f]+\.html$/.test(s.googleVerify || '');
   const add = (path, o) => { out[path] = page({ path, settings: s, ...o }); };

@@ -57,8 +57,10 @@ test('有網址時，有給搜尋引擎看的網站地圖和固定網址', () =>
   assert.ok(out['events/a/index.html'].includes('rel="canonical" href="https://x.web.app/events/a/"'));
   assert.ok(!out['404.html'].includes('canonical'));
   const data = out['index.html'].match(/ld\+json">(.*?)<\/script>/)[1];
-  assert.equal(JSON.parse(data).foundingDate, '2003');
-  assert.equal(JSON.parse(data).sameAs[0], c.settings.facebook);
+  const [site, org] = JSON.parse(data)['@graph'];
+  assert.deepEqual([site['@type'], site.name, site.url], ['WebSite', '台北市台灣語協會', 'https://x.web.app/']);
+  assert.equal(org.foundingDate, '2003');
+  assert.equal(org.sameAs[0], c.settings.facebook);
   assert.ok(!('sitemap.xml' in renderSite(base())), '本機預覽不需要');
 });
 
